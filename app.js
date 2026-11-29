@@ -331,7 +331,9 @@
     if (!name) name = decodeHtml(doc.querySelector('meta[property="og:title"]')?.content || doc.title || '');
     if (!image) image = doc.querySelector('meta[property="og:image"]')?.content || '';
     try { if (image) image = new URL(image, pageUrl).href; } catch (_) { image = ''; }
-    return { name: name || prettyUrl(pageUrl), ingredients, image };
+    // The page's own address, so a page shared without its link still gets one.
+    const canonical = doc.querySelector('link[rel="canonical"]')?.getAttribute('href') || doc.querySelector('meta[property="og:url"]')?.content || '';
+    return { name: name || prettyUrl(pageUrl), ingredients, image, url: /^https?:\/\//i.test(canonical) ? canonical : '' };
   }
 
   function recipeFromNode(r, url) {
@@ -641,8 +643,12 @@
   // Something shared to us as text: the Share shortcut's clipboard (link on the first line,
   // then the page), or a whole recipe page someone copied. Returns true when handled.
   async function importShared(text) {
-    const url = extractUrls(text.split('\n')[0] || '')[0] || extractUrls(text)[0] || '';
-    const got = parseShared(text, url);
+    // Link on the first line (older shortcut), else the page's own canonical link,
+    // else (plain text only) the first link in it. Never guess from inside HTML.
+    const firstLine = extractUrls(text.split('\n')[0] || '')[0] || '';
+    const isHtml = /<(html|head|body|script)\b/i.test(text);
+    let got = parseShared(text, firstLine);
+    const url = firstLine || (got && got.url) || (!isHtml && extractUrls(text)[0]) || '';
     if (!got) {
       if (url) { $('#link-input').value = url; $('#link-form').requestSubmit(); return true; }
       return false;
