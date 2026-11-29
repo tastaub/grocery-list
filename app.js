@@ -35,6 +35,8 @@
     clove: 'clove', cloves: 'clove', bunch: 'bunch', bunches: 'bunch', head: 'head', heads: 'head',
     stick: 'stick', sticks: 'stick', slice: 'slice', slices: 'slice', sprig: 'sprig', sprigs: 'sprig',
     pinch: 'pinch', dash: 'dash', handful: 'handful',
+    stalk: 'stalk', stalks: 'stalk', wedge: 'wedge', wedges: 'wedge', pack: 'pack', packs: 'pack',
+    block: 'block', blocks: 'block', carton: 'carton', cartons: 'carton', dozen: 'dozen',
   };
   const NUM = String.raw`(?:\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?\s*[½⅓⅔¼¾⅛⅜⅝⅞]?|[½⅓⅔¼¾⅛⅜⅝⅞])`;
   const QTY_RE = new RegExp(String.raw`^(${NUM})(?:\s*(?:-|–|to)\s*(${NUM}))?\s*`);
@@ -60,31 +62,47 @@
       .trim();
   }
 
+  const unitOf = (w) => (Object.hasOwn(UNITS, w) ? UNITS[w] : Object.hasOwn(UNITS, w.toLowerCase()) ? UNITS[w.toLowerCase()] : '');
+
+  // Read a leading amount ("1 ½ cups …") off the front of text.
+  function takeQty(text) {
+    const m = text.match(QTY_RE);
+    if (!m) return { qty: null, unit: '', rest: text, range: false };
+    const qty = parseNum(m[2] || m[1]); // ranges ("2-3") use the larger number
+    let rest = text.slice(m[0].length);
+    rest = rest.replace(/^\(([^)]*)\)\s*/, ''); // "1 (15 oz) can" → drop size note
+    let unit = '';
+    const u = rest.match(/^([A-Za-z]+)\.?(?:\s+(?:of\s+)?|$)/);
+    if (u && unitOf(u[1])) { unit = unitOf(u[1]); rest = rest.slice(u[0].length); }
+    return { qty, unit, rest, range: !!m[2] };
+  }
+
   function parseIngredient(raw) {
     let text = cleanLine(raw);
     if (!text) return null;
-    let qty = null, unit = '';
-    const m = text.match(QTY_RE);
-    if (m) {
-      qty = parseNum(m[2] || m[1]); // ranges ("2-3") use the larger number
-      text = text.slice(m[0].length);
-      text = text.replace(/^\(([^)]*)\)\s*/, ''); // "1 (15 oz) can" → drop size note
-      const u = text.match(/^([A-Za-z]+)\.?\s+(?:of\s+)?/);
-      const unitOf = (w) => (Object.hasOwn(UNITS, w) ? UNITS[w] : Object.hasOwn(UNITS, w.toLowerCase()) ? UNITS[w.toLowerCase()] : '');
-      if (u && unitOf(u[1])) {
-        unit = unitOf(u[1]);
-        text = text.slice(u[0].length);
+    let { qty, unit, rest } = takeQty(text);
+    let note = '';
+    text = rest;
+    // Amount written after the name: "Lemons (3)", "Celery (3 stalks)", "Sour cream (8 oz)".
+    if (qty == null) {
+      const tail = text.match(/\s*\(([^()]*)\)\s*$/);
+      if (tail && tail.index > 0) {
+        const inner = tail[1].trim();
+        const t = takeQty(inner);
+        if (t.qty != null && !t.rest.trim() && !t.range) { qty = t.qty; unit = t.unit; }
+        else note = inner; // keep as written: "8 oz block", "2 × 15 oz", "small carton"
+        text = text.slice(0, tail.index);
       }
     }
     const name = text.trim() || raw.trim();
-    return { name, qty, unit, key: keyFor(name) };
+    return { name, qty, unit, note, key: keyFor(name) };
   }
 
   function keyFor(name) {
     let k = name.toLowerCase()
       .replace(/\([^)]*\)/g, ' ')
       .split(/,| - | for | to taste/)[0]
-      .replace(/\b(fresh|large|medium|small|chopped|diced|minced|sliced|grated|shredded|peeled|ripe|optional)\b/g, ' ')
+      .replace(/\b(fresh|boneless|skinless|large|medium|small|chopped|diced|minced|sliced|grated|shredded|peeled|ripe|optional)\b/g, ' ')
       .replace(/[^a-z0-9 ]/g, ' ')
       .replace(/\s+/g, ' ').trim();
     k = k.split(' ').map(singular).join(' ');
@@ -99,7 +117,7 @@
   }
 
   // ---------- list operations ----------
-  function addToList(raw, source) {
+  function addToList(raw, source, section) {
     const p = parseIngredient(raw);
     if (!p) return false;
     let item = state.items.find((i) => !i.checked && i.key === p.key);
@@ -107,7 +125,8 @@
       item = { id: uid(), key: p.key, name: p.name, parts: [], sources: [], checked: false };
       state.items.push(item);
     }
-    item.parts.push({ qty: p.qty, unit: p.unit });
+    if (section && !item.section) item.section = section;
+    item.parts.push(p.note ? { qty: null, unit: '', note: p.note } : { qty: p.qty, unit: p.unit });
     if (source && !item.sources.includes(source)) item.sources.push(source);
     return true;
   }
@@ -126,11 +145,15 @@
   function amountText(item) {
     const byUnit = new Map();
     let uncounted = 0;
-    for (const { qty, unit } of item.parts) {
+    const notes = [];
+    for (const { qty, unit, note } of item.parts) {
+      if (note) { notes.push(note); continue; }
       if (qty == null) { uncounted++; continue; }
       byUnit.set(unit, (byUnit.get(unit) || 0) + qty);
     }
-    const bits = [...byUnit].map(([u, q]) => formatQty(q) + (u ? ' ' + u : ''));
+    const plural = (u, q) => (q > 1 && /^(cup|can|jar|bottle|box|bag|clove|bunch|head|stick|slice|sprig|stalk|wedge|pack|block|carton|pint|quart|gallon|pinch|dash|handful)$/.test(u)
+      ? u + (/(ch|sh|x)$/.test(u) ? 'es' : 's') : u);
+    const bits = [...byUnit].map(([u, q]) => formatQty(q) + (u ? ' ' + plural(u, q) : '')).concat(notes);
     if (bits.length === 0) return item.parts.length > 1 ? `×${item.parts.length}` : '';
     if (uncounted) bits.push(`+${uncounted}`);
     return bits.join(' + ');
@@ -154,7 +177,12 @@
         <button class="del" data-del="${i.id}" aria-label="Remove">×</button>
       </li>`;
     };
-    ul.innerHTML = todo.map(row).join('') +
+    // Group items still to buy by aisle section (from pasted headings), in first-seen order.
+    const sections = [...new Set(todo.map((i) => i.section || ''))].sort((a, b) => (a ? 1 : 0) - (b ? 1 : 0));
+    const grouped = sections.length > 1 || sections[0]
+      ? sections.map((s) => (s ? `<li class="section-label">${esc(s)}</li>` : '') + todo.filter((i) => (i.section || '') === s).map(row).join('')).join('')
+      : todo.map(row).join('');
+    ul.innerHTML = grouped +
       (done.length ? `<li class="group-label">In cart (${done.length})</li>` + done.map(row).join('') : '');
 
     const total = state.items.length;
@@ -218,19 +246,37 @@
   // Turn pasted text into individual items. Newlines always split; commas split
   // only when the whole thing is one line ("milk, eggs, bread"), so recipe-style
   // lines like "2 cloves garlic, minced" stay intact.
+  // Headings ("Produce:", or an un-bulleted ALL-CAPS line in a bulleted list) become
+  // aisle sections on the list instead of items.
+  const BULLET_RE = /^\s*(?:[-*•·▢□☐◦‣]|\d+[.)]\s|\[[ xX]?\])/;
   function splitBulk(text) {
-    let lines = text.split(/\r?\n/).map(cleanLine).filter(Boolean);
-    if (lines.length === 1) lines = lines[0].split(/[,;]/);
-    else lines = lines.flatMap((l) => l.split(';'));
-    return lines.map(cleanLine).filter((l) => l && !/:$/.test(l)); // skip headings like "Produce:"
+    const raw = text.split(/\r?\n/).filter((l) => l.trim());
+    const bulleted = raw.some((l) => BULLET_RE.test(l));
+    const isHeading = (l) => /:\s*$/.test(l) ||
+      (bulleted && !BULLET_RE.test(l) && /[A-Z]{3}/.test(l) && l === l.toUpperCase());
+
+    if (raw.length === 1 && !isHeading(raw[0])) {
+      // "bread, butter, jam" splits; "2 cloves garlic, minced" (starts with an amount) doesn't.
+      // Commas inside parentheses never split.
+      const one = cleanLine(raw[0]);
+      const parts = QTY_RE.test(one) ? one.split(';') : one.split(/[,;](?![^()]*\))/);
+      return parts.map(cleanLine).filter(Boolean).map((t) => ({ text: t, section: '' }));
+    }
+    const out = [];
+    let section = '';
+    for (const l of raw) {
+      if (isHeading(l)) { section = cleanLine(l).replace(/:\s*$/, ''); continue; }
+      for (const t of l.split(';').map(cleanLine).filter(Boolean)) out.push({ text: t, section });
+    }
+    return out;
   }
 
-  function addMany(lines) {
-    if (!lines.length) return;
+  function addMany(entries) {
+    if (!entries.length) return;
     const snap = snapshot();
-    lines.forEach((l) => addToList(l));
+    entries.forEach((e) => addToList(e.text, null, e.section));
     save(); renderList();
-    if (lines.length > 1) toast(`Added ${lines.length} items`, () => restore(snap));
+    if (entries.length > 1) toast(`Added ${entries.length} items`, () => restore(snap));
   }
 
   $('#quick-add').addEventListener('submit', (e) => {

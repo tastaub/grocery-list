@@ -10,7 +10,9 @@ A mobile-first grocery list that builds itself from your recipes.
 - **Quick add** – type one-off items at the top of the list.
 - **Bulk add** – tap *Paste a whole list* (or paste several lines into the quick-add box) to add
   many items at once. One per line, or comma-separated on a single line. Bullets, `[ ]` checkboxes
-  and headings like `Produce:` are cleaned up automatically, and duplicates merge.
+  are cleaned up, and duplicates merge. Headings (`Produce:` or an ALL-CAPS line like `DAIRY`)
+  become aisle sections on the list, and amounts written after the name — `Lemons (3)`,
+  `Cream cheese (8 oz block)` — are read as quantities.
 - **Works offline** and can be added to your phone's home screen.
 - **Backup** – data lives in your browser (localStorage). Use *Recipes → Backup & restore* to export/import JSON.
 
