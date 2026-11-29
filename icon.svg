@@ -1,1 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#2f7d4f"/><text x="256" y="330" font-size="260" text-anchor="middle">🛒</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#FFD23F"/><rect x="96" y="120" width="320" height="300" fill="#111"/><rect x="76" y="96" width="320" height="300" fill="#FF4F2E" stroke="#111" stroke-width="20"/><path d="M150 250l60 60 120-130" fill="none" stroke="#111" stroke-width="40" stroke-linecap="square"/></svg>

@@ -160,6 +160,10 @@
     $('#list-empty').style.display = total ? 'none' : '';
     $('#list-actions').style.display = total ? '' : 'none';
     $('#list-summary').textContent = total ? `${todo.length} to get · ${done.length} in cart` : '';
+    $('#tab-count').textContent = todo.length || '';
+    const badge = $('#badge');
+    badge.hidden = !total || !$('#view-list').classList.contains('active');
+    badge.textContent = total ? `${done.length}/${total}` : '';
   }
 
   function renderRecipes() {
@@ -205,6 +209,7 @@
     document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b === btn));
     document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + btn.dataset.view));
     $('#title').textContent = btn.dataset.view === 'list' ? 'Grocery List' : 'Recipes';
+    renderList();
     window.scrollTo(0, 0);
   }));
 
