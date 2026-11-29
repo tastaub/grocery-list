@@ -55,6 +55,7 @@
   function cleanLine(line) {
     return line
       .replace(/^\s*(?:[-*•·▢□☐◦‣]|\d+[.)](?=\s))\s*/, '') // bullets / numbered steps
+      .replace(/^\[[ xX]?\]\s*/, '')                       // "[ ]" / "[x]" checkboxes
       .replace(/\s+/g, ' ')
       .trim();
   }
@@ -214,14 +215,58 @@
   }));
 
   // ---------- events: list ----------
+  // Turn pasted text into individual items. Newlines always split; commas split
+  // only when the whole thing is one line ("milk, eggs, bread"), so recipe-style
+  // lines like "2 cloves garlic, minced" stay intact.
+  function splitBulk(text) {
+    let lines = text.split(/\r?\n/).map(cleanLine).filter(Boolean);
+    if (lines.length === 1) lines = lines[0].split(/[,;]/);
+    else lines = lines.flatMap((l) => l.split(';'));
+    return lines.map(cleanLine).filter((l) => l && !/:$/.test(l)); // skip headings like "Produce:"
+  }
+
+  function addMany(lines) {
+    if (!lines.length) return;
+    const snap = snapshot();
+    lines.forEach((l) => addToList(l));
+    save(); renderList();
+    if (lines.length > 1) toast(`Added ${lines.length} items`, () => restore(snap));
+  }
+
   $('#quick-add').addEventListener('submit', (e) => {
     e.preventDefault();
     const input = $('#quick-input');
-    const lines = input.value.split(/\n|;/).map((s) => s.trim()).filter(Boolean);
-    if (!lines.length) return;
-    lines.forEach((l) => addToList(l));
+    addMany(splitBulk(input.value));
     input.value = '';
-    save(); renderList();
+  });
+
+  // Pasting several lines into the quick-add box opens the bulk sheet to review.
+  $('#quick-input').addEventListener('paste', (e) => {
+    const text = (e.clipboardData || window.clipboardData).getData('text');
+    if (!/\n/.test(text.trim())) return;
+    e.preventDefault();
+    openBulk(text);
+  });
+
+  const bulkDialog = $('#bulk-dialog');
+  function updateBulkCount() {
+    const n = splitBulk($('#bulk-text').value).length;
+    $('#bulk-submit').textContent = n ? `Add ${n} item${n === 1 ? '' : 's'}` : 'Add items';
+  }
+  function openBulk(text = '') {
+    $('#bulk-text').value = text;
+    updateBulkCount();
+    bulkDialog.showModal();
+    if (!text) $('#bulk-text').focus();
+  }
+  $('#bulk-open').addEventListener('click', () => openBulk());
+  $('#bulk-cancel').addEventListener('click', () => bulkDialog.close());
+  $('#bulk-text').addEventListener('input', updateBulkCount);
+  $('#bulk-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    addMany(splitBulk($('#bulk-text').value));
+    $('#quick-input').value = '';
+    bulkDialog.close();
   });
 
   $('#items').addEventListener('click', (e) => {

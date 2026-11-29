@@ -8,6 +8,9 @@ A mobile-first grocery list that builds itself from your recipes.
 - **Shop** – tap an item to check it off; checked items drop to an "In cart" section.
   *Clear checked* removes them. Every delete has an Undo.
 - **Quick add** – type one-off items at the top of the list.
+- **Bulk add** – tap *Paste a whole list* (or paste several lines into the quick-add box) to add
+  many items at once. One per line, or comma-separated on a single line. Bullets, `[ ]` checkboxes
+  and headings like `Produce:` are cleaned up automatically, and duplicates merge.
 - **Works offline** and can be added to your phone's home screen.
 - **Backup** – data lives in your browser (localStorage). Use *Recipes → Backup & restore* to export/import JSON.
 

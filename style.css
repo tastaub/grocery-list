@@ -311,3 +311,13 @@ dialog textarea { resize: vertical; line-height: 1.5; }
 
 /* inside colored recipe cards, always use black ink on white (also in dark mode) */
 .recipe > * { --ink: #111111; --card: #ffffff; }
+
+/* "Paste a whole list" link under the quick-add box */
+.bulk-link {
+  display: block; margin: -6px 0 16px; padding: 4px 0;
+  background: none; border: 0; color: var(--ink);
+  font-size: 14px; font-weight: 900; text-transform: uppercase; letter-spacing: 1px;
+  text-decoration: underline; text-decoration-thickness: 3px; text-decoration-color: var(--tomato);
+  text-underline-offset: 4px;
+}
+.bulk-link::after { content: " +"; }

@@ -30,6 +30,8 @@
         <button type="submit" aria-label="Add item">+</button>
       </form>
 
+      <button id="bulk-open" type="button" class="bulk-link">Paste a whole list</button>
+
       <p id="list-summary" class="summary"></p>
       <ul id="items" class="items"></ul>
       <div id="list-empty" class="empty"><strong>Nothing to buy.</strong>Add a recipe or type an item above.</div>
@@ -81,6 +83,20 @@
       <div class="row-actions">
         <button type="button" id="r-cancel" class="btn ghost">Cancel</button>
         <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- BULK ADD -->
+  <dialog id="bulk-dialog">
+    <form id="bulk-form" method="dialog">
+      <h2>Bulk add</h2>
+      <label>Your list <small>(one per line, or separated by commas)</small>
+        <textarea id="bulk-text" rows="12" placeholder="milk&#10;2 dozen eggs&#10;sourdough bread&#10;3 avocados&#10;coffee"></textarea>
+      </label>
+      <div class="row-actions">
+        <button type="button" id="bulk-cancel" class="btn ghost">Cancel</button>
+        <button type="submit" id="bulk-submit" class="btn primary">Add items</button>
       </div>
     </form>
   </dialog>
