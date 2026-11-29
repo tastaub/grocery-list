@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2f7d4f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Groceries">
+  <title>Grocery List</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <h1 id="title">Grocery List</h1>
+  </header>
+
+  <main>
+    <!-- LIST VIEW -->
+    <section id="view-list" class="view active">
+      <form id="quick-add" class="quick-add" autocomplete="off">
+        <input id="quick-input" type="text" placeholder="Add an item (e.g. 2 lb apples)" enterkeyhint="done">
+        <button type="submit" aria-label="Add item">+</button>
+      </form>
+
+      <p id="list-summary" class="summary"></p>
+      <ul id="items" class="items"></ul>
+      <p id="list-empty" class="empty">Your list is empty.<br>Add a recipe or type an item above.</p>
+
+      <div id="list-actions" class="row-actions">
+        <button id="clear-checked" class="btn ghost">Clear checked</button>
+        <button id="clear-all" class="btn ghost danger">Clear all</button>
+      </div>
+    </section>
+
+    <!-- RECIPES VIEW -->
+    <section id="view-recipes" class="view">
+      <button id="new-recipe" class="btn primary block">+ New recipe</button>
+      <ul id="recipes" class="recipes"></ul>
+      <p id="recipes-empty" class="empty">No recipes saved yet.</p>
+
+      <details class="backup">
+        <summary>Backup &amp; restore</summary>
+        <p>Data is saved on this device only. Export to move it to another phone.</p>
+        <div class="row-actions">
+          <button id="export" class="btn ghost">Export</button>
+          <label class="btn ghost">Import<input id="import" type="file" accept="application/json" hidden></label>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <nav class="tabs">
+    <button class="tab active" data-view="list">🛒<span>List</span></button>
+    <button class="tab" data-view="recipes">📖<span>Recipes</span></button>
+  </nav>
+
+  <!-- RECIPE EDITOR -->
+  <dialog id="recipe-dialog">
+    <form id="recipe-form" method="dialog">
+      <h2 id="recipe-dialog-title">New recipe</h2>
+      <label>Name
+        <input id="r-name" type="text" required placeholder="Chicken tacos">
+      </label>
+      <label>Recipe link
+        <input id="r-url" type="text" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="https://…">
+      </label>
+      <label>Ingredients <small>(one per line — paste straight from the recipe)</small>
+        <textarea id="r-ingredients" rows="9" placeholder="1 lb chicken thighs&#10;8 small tortillas&#10;1 cup salsa&#10;2 limes"></textarea>
+      </label>
+      <label class="check-inline">
+        <input id="r-add" type="checkbox" checked> Add ingredients to grocery list
+      </label>
+      <div class="row-actions">
+        <button type="button" id="r-cancel" class="btn ghost">Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
