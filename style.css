@@ -457,3 +457,24 @@ dialog textarea { resize: vertical; line-height: 1.5; }
 
 .sheet-msg a { color: #111; font-weight: 900; text-decoration-thickness: 2px; }
 .sheet-msg b { display: block; margin-bottom: 4px; }
+
+/* paste-shared + Share-button setup */
+.btn.block-sm { display: block; width: 100%; margin: 0 0 8px; background: var(--mint); color: #111; }
+.setup-link {
+  display: inline-block; margin: 2px 0 14px; color: var(--ink);
+  font-size: 13px; font-weight: 800; text-decoration: underline; text-decoration-thickness: 2px;
+  text-decoration-color: var(--tomato); text-underline-offset: 3px;
+}
+.steps { margin: 0 0 14px; padding: 0; list-style: none; counter-reset: step; }
+.steps li {
+  counter-increment: step; position: relative;
+  padding: 10px 10px 10px 50px; margin-bottom: 8px;
+  border: var(--b) solid var(--ink); background: var(--card);
+  font-size: 15px; line-height: 1.35;
+}
+.steps li::before {
+  content: counter(step); position: absolute; left: 0; top: 0; bottom: 0; width: 38px;
+  display: grid; place-items: center; background: var(--yellow); color: #111;
+  border-right: var(--b) solid var(--ink); font-size: 22px; font-weight: 900; font-stretch: 62%;
+}
+.steps-use { font-size: 15px; line-height: 1.4; margin: 0 0 6px; }

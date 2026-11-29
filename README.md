@@ -42,6 +42,16 @@ reads. Browsers don't let a web page read other websites directly, so the app tr
 itself, then your own relay if you set one, then a few free public relays (corsproxy.io,
 allorigins.win, codetabs.com). Those public relays see which recipe pages you open.
 
+As a last resort it uses r.jina.ai, which opens the page in a real browser and returns its text.
+
+### Share button (iPhone) — best for NYT Cooking and other sites that block us
+A small Shortcut puts **Add to Grocery List** in the Share menu of Safari, NYT Cooking, etc.
+Your phone fetches the recipe itself, copies it, and you tap **Paste shared recipe** in the app.
+Setup steps are in the app: List tab → *Set up the Share button on iPhone*. (It goes through the
+clipboard because home-screen web apps keep their data separate from Safari.)
+
+You can also copy a whole recipe page yourself and paste it into the link box.
+
 Some sites (NYT Cooking, for one) block these fetches. When that happens the recipe form opens
 with the name filled in from the link and an **Open the recipe** button: on the recipe page,
 select all and copy, then paste into Ingredients — the app keeps just the ingredients section.

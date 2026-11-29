@@ -326,23 +326,53 @@
     return { name: name || prettyUrl(pageUrl), ingredients, image };
   }
 
+  function recipeFromNode(r, url) {
+    const ingredients = [].concat(r.recipeIngredient || r.ingredients || []).map(decodeHtml).filter(Boolean);
+    if (!ingredients.length) return null;
+    return { name: decodeHtml(r.name || r.headline || '') || nameFromUrl(url), ingredients, image: imageUrl(r.image) };
+  }
+
+  function parseShared(text, url = '') {
+    if (!text) return null;
+    const t = text.trim();
+    if (/<(script|html|head|body|div|li)\b/i.test(t)) {
+      const rec = parseRecipeHtml(t, url || location.href);
+      if (rec) return rec;
+      // No recipe data: turn the HTML into lines of text and look for the ingredients section.
+      const asText = new DOMParser().parseFromString(
+        t.replace(/<(script|style)[\s\S]*?<\/\1>/gi, '').replace(/<(br|\/p|\/li|\/h\d|\/div|\/tr|\/dt|\/dd)\b[^>]*>/gi, '\n'), 'text/html').documentElement.textContent;
+      return parseShared(asText, url);
+    }
+    if (/^[[{]/.test(t)) {
+      try { const node = findRecipeNode(JSON.parse(t)); if (node) return recipeFromNode(node, url); } catch (_) {}
+    }
+    const ingredients = extractIngredients(t);
+    if (!ingredients) return null;
+    const title = (t.match(/^Title:\s*(.+)$/m) || [])[1];
+    const name = nameFromUrl(url) || (title ? title.replace(/\s*[-|–]\s*(NYT Cooking|Recipe).*$/i, '').replace(/\s+Recipe$/i, '') : '') ||
+      t.split(/\n/).map((l) => l.trim()).find((l) => l && !/^https?:/i.test(l)) || 'Shared recipe';
+    return { name: name.slice(0, 120), ingredients, image: '' };
+  }
+
   function relayRoutes(url) {
     const e = encodeURIComponent(url);
     const routes = [url];
     const custom = (state.relay || '').trim();
     if (custom) routes.push(custom.includes('{url}') ? custom.replace('{url}', e) : custom + e);
-    routes.push(`https://corsproxy.io/?url=${e}`, `https://api.allorigins.win/raw?url=${e}`, `https://api.codetabs.com/v1/proxy?quest=${e}`);
+    routes.push(`https://corsproxy.io/?url=${e}`, `https://api.allorigins.win/raw?url=${e}`,
+      `https://r.jina.ai/${url}`, // loads the page in a real browser and returns its text
+      `https://api.codetabs.com/v1/proxy?quest=${e}`);
     return routes;
   }
 
   async function fetchRecipe(url) {
     for (const route of relayRoutes(url)) {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 12000);
+      const timer = setTimeout(() => ctrl.abort(), route.includes('r.jina.ai') ? 25000 : 10000);
       try {
         const res = await fetch(route, { signal: ctrl.signal, credentials: 'omit' });
         if (!res.ok) continue;
-        const rec = parseRecipeHtml(await res.text(), url);
+        const rec = parseShared(await res.text(), url);
         if (rec) return rec;
       } catch (_) { /* try next route */ }
       finally { clearTimeout(timer); }
@@ -379,13 +409,17 @@
   // Returns null when the text doesn't look like a recipe page.
   const QTY_ONLY = /^[\d½⅓⅔¼¾⅛⅜⅝⅞\s\/.,–-]+$/;
   function extractIngredients(text) {
-    const lines = text.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const lines = text.split(/\r?\n/).map((l) => l
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')          // markdown images
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')        // markdown links → text
+      .replace(/^#{1,6}\s*/, '').replace(/\*\*|__/g, '') // headings / bold
+      .replace(/\s+/g, ' ').trim()).filter(Boolean);
     const start = lines.findIndex((l) => /^ingredients\b[\s:]*$/i.test(l) || /^ingredients\s*\(/i.test(l));
     if (start < 0) return null;
     let end = lines.findIndex((l, i) => i > start && /^(preparation|directions|instructions|method|steps|how to make( it)?|step 1|nutritional information|notes?)\b[\s:]*$/i.test(l));
     if (end < 0) end = lines.length;
     const out = [];
-    const section = lines.slice(start + 1, end);
+    const section = lines.slice(start + 1, Math.min(end, start + 80));
     for (let i = 0; i < section.length; i++) {
       let l = section[i];
       if (/^(yield|serves|servings|makes|total time|prep time|cook time|active time)\b/i.test(l)) continue;
@@ -595,11 +629,57 @@
     openNextFailed();
   });
 
+  // Something shared to us as text: the Share shortcut's clipboard (link on the first line,
+  // then the page), or a whole recipe page someone copied. Returns true when handled.
+  async function importShared(text) {
+    const url = extractUrls(text.split('\n')[0] || '')[0] || extractUrls(text)[0] || '';
+    const got = parseShared(text, url);
+    if (!got) {
+      if (url) { $('#link-input').value = url; $('#link-form').requestSubmit(); return true; }
+      return false;
+    }
+    const snap = snapshot();
+    let recipe = url && state.recipes.find((r) => sameUrl(r.url, url));
+    if (!recipe) {
+      recipe = { id: uid(), name: got.name, url, image: got.image, ingredients: got.ingredients, created: Date.now() };
+      state.recipes.push(recipe);
+    }
+    const added = addRecipeToWeek(recipe);
+    commit();
+    if (view !== 'week') show('week');
+    toast(added ? `Added ${recipe.name} · ${recipe.ingredients.length} items` : `${recipe.name} is already this week`, added ? () => restore(snap) : null, 5000);
+    return true;
+  }
+
+  $('#paste-shared').addEventListener('click', async () => {
+    let text = '';
+    try { text = await navigator.clipboard.readText(); } catch (_) { /* permission refused */ }
+    if (!text.trim()) {
+      $('#link-input').focus();
+      toast('Long-press the box above and tap Paste', null, 5000);
+      return;
+    }
+    if (!(await importShared(text))) toast("Didn't find a recipe on the clipboard", null, 5000);
+  });
+
+  // Pasting a whole page (not just links) into the link box imports it straight away.
+  $('#link-input').addEventListener('paste', async (e) => {
+    const text = (e.clipboardData || window.clipboardData).getData('text');
+    if (!/\n/.test(text.trim()) || text.length < 200) return; // just link(s): normal behavior
+    e.preventDefault();
+    if (!(await importShared(text))) toast("Didn't find a recipe in what you pasted", null, 5000);
+  });
+
+  const shortcutDialog = $('#shortcut-dialog');
+  document.querySelectorAll('[data-open-shortcut]').forEach((el) => el.addEventListener('click', (e) => { e.preventDefault(); shortcutDialog.showModal(); }));
+  $('#shortcut-close').addEventListener('click', () => shortcutDialog.close());
+
   // A page we couldn't read opens the editor with the link filled in.
   function failMsg(url) {
     return `<b>${esc(prettyUrl(url).split('/')[0])} didn't let us read it automatically.</b> ` +
       `<a href="${safeHref(url)}" target="_blank" rel="noopener">Open the recipe ↗</a>, select all and copy, ` +
-      `then paste into Ingredients. The ingredients get picked out for you.`;
+      `then paste into Ingredients. The ingredients get picked out for you. ` +
+      `<a href="#" data-open-shortcut-inline>Tip: the Share button does this in one tap.</a>`;
   }
 
   function openNextFailed() {
@@ -767,6 +847,9 @@
     $('#r-add').checked = recipe ? week().recipeIds.includes(recipe.id) : addToWeek;
     $('#recipe-msg').hidden = !msg;
     $('#recipe-msg').innerHTML = msg; // msg is built from escaped parts
+    $('#recipe-msg').querySelector('[data-open-shortcut-inline]')?.addEventListener('click', (e) => {
+      e.preventDefault(); dialog.close(); shortcutDialog.showModal();
+    });
     dialog.dataset.image = recipe ? recipe.image || '' : '';
     dialog.showModal();
   }
@@ -987,5 +1070,5 @@
   render();
 
   // exposed for testing in the console
-  window.__grocery = { parseIngredient, keyFor, categorize, splitBulk, parseRecipeHtml, extractUrls, extractIngredients, nameFromUrl };
+  window.__grocery = { parseIngredient, keyFor, categorize, splitBulk, parseRecipeHtml, parseShared, extractUrls, extractIngredients, nameFromUrl };
 })();

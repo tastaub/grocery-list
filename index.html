@@ -37,6 +37,8 @@
           <button id="pick-from-book" class="btn">From recipe book</button>
           <button id="type-recipe" class="btn ghost">Type one in</button>
         </div>
+        <button id="paste-shared" class="btn block-sm">Paste shared recipe</button>
+        <a href="#" class="setup-link" data-open-shortcut>Set up the Share button on iPhone</a>
         <ul id="week-recipes" class="week-recipes"></ul>
       </div>
 
@@ -144,6 +146,28 @@
       <div class="row-actions">
         <button type="button" id="w-cancel" class="btn ghost">Cancel</button>
         <button type="submit" class="btn primary">Start week</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- SHARE SHORTCUT SETUP -->
+  <dialog id="shortcut-dialog">
+    <form method="dialog" class="steps-sheet">
+      <h2>Share button</h2>
+      <p class="sheet-msg">Add recipes from NYT Cooking, Safari or any app's <b>Share</b> menu. Your iPhone grabs the recipe
+        (so sites that block us still work), then you paste it here. Set it up once in the <b>Shortcuts</b> app:</p>
+      <ol class="steps">
+        <li>Open <b>Shortcuts</b>, tap <b>+</b>. Tap the name at the top and call it <b>Add to Grocery List</b>.</li>
+        <li>Tap <b>ⓘ</b> (or the name's menu → <b>Details</b>) and turn on <b>Show in Share Sheet</b>. Done.</li>
+        <li>Add the action <b>Get Contents of URL</b>. Its URL should read <b>Shortcut Input</b> (tap it and pick Shortcut Input if not).</li>
+        <li>Add a <b>Text</b> action. Inside it, insert the variable <b>Shortcut Input</b>, press return for a new line, then insert <b>Contents of URL</b>.</li>
+        <li>Add <b>Copy to Clipboard</b> (it copies the <b>Text</b>).</li>
+        <li>Add <b>Show Notification</b> and type: <i>Recipe copied — open Grocery List and tap Paste shared recipe.</i></li>
+      </ol>
+      <p class="steps-use"><b>To use it:</b> on a recipe, tap <b>Share → Add to Grocery List</b>. Open this app and tap
+        <b>Paste shared recipe</b> (then <b>Paste</b> if your iPhone asks).</p>
+      <div class="row-actions">
+        <button type="submit" id="shortcut-close" class="btn primary">Got it</button>
       </div>
     </form>
   </dialog>
