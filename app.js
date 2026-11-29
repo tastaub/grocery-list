@@ -181,8 +181,9 @@
      Order of the rules matters ("chicken stock" is canned, not meat).
      ===================================================================== */
   const AISLES = ['Produce', 'Meat & Seafood', 'Dairy & Eggs', 'Bakery', 'Pasta & Grains', 'Canned & Jarred',
-    'Pantry', 'Frozen', 'Beverages', 'Snacks', 'Other'];
+    'Pantry', 'Frozen', 'Beverages', 'Snacks', 'Household', 'Other'];
   const AISLE_RULES = [
+    ['Household', /\b(paper towels?|toilet paper|tissues|napkins|foil|plastic wrap|parchment|trash bags?|garbage bags?|zip-?lock|ziploc|sandwich bags|dish soap|dishwasher|detergent|sponges?|bleach|cleaner|wipes|batteries|light bulbs?|soap|shampoo|conditioner|toothpaste|deodorant|razors?)\b/],
     ['Frozen', /\bfrozen\b|\bice cream\b/],
     ['Pantry', /\b(dried|powder|flakes?|peanut butter|almond butter|extract|salt|black pepper|white pepper|peppercorns?|cayenne|vinegar|oils?|sugar|flour|baking|cornstarch|honey|syrup|soy sauce|tamari|fish sauce|hot sauce|worcestershire|sriracha|mustard|mayo|mayonnaise|ketchup|spices?|seasoning|bouillon|cumin|paprika|cinnamon|nutmeg|turmeric|oregano|bay leaf|bay leaves|curry|sesame seeds?|panko|bread ?crumbs|yeast|cocoa|chocolate|nuts|almonds|walnuts|pecans|cashews|pine nuts|raisins|gochujang|miso|tahini|harissa)\b/],
     ['Canned & Jarred', /\b(canned|tomato paste|crushed tomatoes|tomato sauce|marinara|passata|broth|stock|chickpeas?|garbanzo|cannellini|black beans?|kidney beans?|pinto beans?|white beans?|lentils?|coconut milk|artichoke|olives?|capers?|salsa|pickles?|tuna|anchov\w*|roasted red peppers?|chipotles?|sun-dried)\b/],
@@ -194,11 +195,18 @@
     ['Beverages', /\b(wine|beer|juice|coffee|tea|soda|seltzer|sparkling|kombucha|sake|vermouth|brandy|rum|vodka|tequila|bourbon)\b/],
     ['Snacks', /\b(chips|crackers|pretzels|popcorn|cookies|granola bars?)\b/],
   ];
-  function categorize(name, unit) {
+  function categorize(name, unit, key = keyFor(name)) {
+    const remembered = state && state.aisleMemory && state.aisleMemory[key];
+    if (remembered) return remembered;
     const n = name.toLowerCase();
     if (unit === 'can' || unit === 'jar') return 'Canned & Jarred';
     for (const [aisle, re] of AISLE_RULES) if (re.test(n)) return aisle;
-    return 'Other';
+    // Nothing matched: borrow a remembered choice for the same main word
+    // (you moved "extra-firm tofu" → "silken tofu" follows).
+    const head = key.split(' ').pop();
+    const mem = (state && state.aisleMemory) || {};
+    const similar = Object.keys(mem).find((k) => k.split(' ').pop() === head);
+    return similar ? mem[similar] : 'Other';
   }
   // Map a pasted heading ("DAIRY", "MEAT & SEAFOOD") onto our aisle names so groups don't double up.
   function canonicalSection(h) {
@@ -206,7 +214,7 @@
     const map = [[/produce|veg|fruit/, 'Produce'], [/meat|seafood|fish|butcher|deli/, 'Meat & Seafood'],
       [/dairy|egg|cheese/, 'Dairy & Eggs'], [/bak|bread/, 'Bakery'], [/pasta|grain|rice/, 'Pasta & Grains'],
       [/canned|jar/, 'Canned & Jarred'], [/pantry|spice|baking|dry goods/, 'Pantry'], [/frozen|freezer/, 'Frozen'],
-      [/drink|beverage|wine|beer|liquor|alcohol/, 'Beverages'], [/snack/, 'Snacks']];
+      [/drink|beverage|wine|beer|liquor|alcohol/, 'Beverages'], [/snack/, 'Snacks'], [/household|cleaning|paper goods|personal care|toiletr/, 'Household']];
     for (const [re, name] of map) if (re.test(s)) return name;
     return h.trim();
   }
@@ -220,14 +228,14 @@
     const w = week();
     let item = w.items.find((i) => !i.checked && i.key === p.key);
     if (!item) {
-      item = { id: uid(), key: p.key, name: p.name, section: section || categorize(p.name, p.unit), parts: [], checked: false };
+      item = { id: uid(), key: p.key, name: p.name, section: section || categorize(p.name, p.unit, p.key), parts: [], checked: false };
       w.items.push(item);
     }
     item.parts.push({
       qty: p.note ? null : p.qty, unit: p.note ? '' : p.unit, note: p.note,
       src: src ? src.id : null, srcName: src ? src.name : '',
     });
-    return true;
+    return item;
   }
 
   function addRecipeToWeek(recipe) {
@@ -486,6 +494,7 @@
           <span class="name">${qty ? `<span class="qty">${esc(qty)}</span>` : ''}${esc(i.name)}</span>
           ${srcs.length ? `<span class="src">${esc(srcs.join(' · '))}</span>` : ''}
         </span>
+        ${i.checked ? '' : `<button class="aisle-btn" data-aisle="${i.id}" aria-label="Change aisle">⇅</button>`}
         <button class="del" data-del="${i.id}" aria-label="Remove">×</button>
       </li>`;
     };
@@ -566,9 +575,9 @@
 
   /* ---------- toast with undo ---------- */
   let toastTimer;
-  function toast(msg, undo, ms = 3500) {
+  function toast(msg, undo, ms = 3500, label = 'Undo') {
     const t = $('#toast');
-    t.innerHTML = esc(msg) + (undo ? ' <button>Undo</button>' : '');
+    t.innerHTML = esc(msg) + (undo ? ` <button>${esc(label)}</button>` : '');
     if (undo) t.querySelector('button').onclick = () => { undo(); t.classList.remove('show'); };
     t.classList.add('show');
     clearTimeout(toastTimer);
@@ -755,9 +764,10 @@
   function addMany(entries) {
     if (!entries.length) return;
     const snap = snapshot();
-    entries.forEach((e) => addToList(e.text, null, e.section));
+    const items = entries.map((e) => addToList(e.text, null, e.section)).filter(Boolean);
     commit();
     if (entries.length > 1) toast(`Added ${entries.length} items`, () => restore(snap));
+    else if (items[0]) toast(`${items[0].name} → ${items[0].section}`, () => openAisle(items[0].id), 5000, 'Change');
   }
 
   $('#quick-add').addEventListener('submit', (e) => {
@@ -797,6 +807,8 @@
 
   $('#items').addEventListener('click', (e) => {
     const w = week();
+    const aisleBtn = e.target.closest('[data-aisle]');
+    if (aisleBtn) { openAisle(aisleBtn.dataset.aisle); return; }
     const del = e.target.closest('[data-del]');
     if (del) {
       const snap = snapshot();
@@ -811,6 +823,56 @@
     item.checked = !item.checked;
     if (navigator.vibrate) navigator.vibrate(10);
     save(); renderList();
+  });
+
+  /* ---------- move an item to another aisle (and remember it) ---------- */
+  const aisleDialog = $('#aisle-dialog');
+  let aisleItemId = null;
+  function knownAisles() {
+    const custom = new Set();
+    state.weeks.forEach((w) => w.items.forEach((i) => i.section && !AISLES.includes(i.section) && custom.add(i.section)));
+    Object.values(state.aisleMemory || {}).forEach((s) => !AISLES.includes(s) && custom.add(s));
+    return [...AISLES.filter((a) => a !== 'Other'), ...custom, 'Other'];
+  }
+  function openAisle(id) {
+    const item = week().items.find((i) => i.id === id);
+    if (!item) return;
+    aisleItemId = id;
+    $('#aisle-item').textContent = item.name;
+    $('#aisle-name').textContent = item.name;
+    $('#aisle-remember').checked = true;
+    $('#aisle-new').value = '';
+    $('#aisle-options').innerHTML = knownAisles().map((a) =>
+      `<button type="button" class="aisle-opt${a === (item.section || 'Other') ? ' on' : ''}" data-pick="${esc(a)}">${esc(a)}</button>`).join('');
+    aisleDialog.showModal();
+  }
+  function moveTo(section) {
+    section = section.trim().replace(/\s+/g, ' ');
+    if (!section) return;
+    const item = week().items.find((i) => i.id === aisleItemId);
+    if (!item) return;
+    const canonical = AISLES.find((a) => a.toLowerCase() === section.toLowerCase()) || section;
+    item.section = canonical;
+    if ($('#aisle-remember').checked) {
+      state.aisleMemory = { ...(state.aisleMemory || {}), [item.key]: canonical };
+      // same ingredient elsewhere in this week follows along
+      week().items.forEach((i) => { if (i.key === item.key && !i.checked) i.section = canonical; });
+    }
+    commit();
+    aisleDialog.close();
+    toast(`${item.name} → ${canonical}${$('#aisle-remember').checked ? ' (remembered)' : ''}`);
+  }
+  $('#aisle-options').addEventListener('click', (e) => { const b = e.target.closest('[data-pick]'); if (b) moveTo(b.dataset.pick); });
+  $('#aisle-new-go').addEventListener('click', () => moveTo($('#aisle-new').value));
+  $('#aisle-new').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); moveTo(e.target.value); } });
+
+  $('#forget-aisles').addEventListener('click', () => {
+    const n = Object.keys(state.aisleMemory || {}).length;
+    if (!n) return toast('No aisle choices saved yet');
+    const snap = snapshot();
+    state.aisleMemory = {};
+    save();
+    toast(`Forgot ${n} aisle choice${n === 1 ? '' : 's'}`, () => restore(snap));
   });
 
   $('#clear-checked').addEventListener('click', () => {

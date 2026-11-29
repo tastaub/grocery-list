@@ -18,7 +18,11 @@ Live at **https://tastaub.github.io/grocery-list/** — add it to your phone's h
 - The list merges duplicates (`1 cup` + `½ cup` milk → `1½ cups`), drops cooking notes
   ("limes, cut into wedges" → "limes"), shows which recipes need each item, and groups
   everything by aisle: Produce, Meat & Seafood, Dairy & Eggs, Bakery, Pasta & Grains,
-  Canned & Jarred, Pantry, Frozen, Beverages, Snacks.
+  Canned & Jarred, Pantry, Frozen, Beverages, Snacks, Household.
+- **Fix an aisle with ⇅** on any item (or *Change* right after you type one in). Pick an aisle or
+  make your own (e.g. "Costco"). The app remembers it — that ingredient goes there from now on,
+  and similar ones follow ("extra-firm tofu" → "silken tofu" too). *Forget aisle choices* is in
+  Book → Settings & backup.
 - Tap to check items off; they drop into "In cart". Every delete has Undo.
 - **Quick add** / **Paste a whole list** for extra items. Pasted lists keep their headings
   (`PRODUCE`, `Dairy:`) and read amounts like `Lemons (3)` or `Cream cheese (8 oz block)`.

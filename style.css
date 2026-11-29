@@ -478,3 +478,17 @@ dialog textarea { resize: vertical; line-height: 1.5; }
   border-right: var(--b) solid var(--ink); font-size: 22px; font-weight: 900; font-stretch: 62%;
 }
 .steps-use { font-size: 15px; line-height: 1.4; margin: 0 0 6px; }
+
+/* aisle picker */
+.item .aisle-btn {
+  flex: none; width: 34px; height: 34px; padding: 0;
+  border: 2px solid var(--ink); background: var(--card); color: var(--ink);
+  font-size: 18px; font-weight: 900; line-height: 1;
+}
+.aisle-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 18px; }
+.aisle-opt {
+  padding: 12px 8px; border: var(--b) solid var(--ink); border-radius: 0;
+  background: var(--card); color: var(--ink);
+  font-size: 15px; font-weight: 900; text-transform: uppercase; font-stretch: 80%; line-height: 1.05;
+}
+.aisle-opt.on { background: var(--yellow); color: #111; box-shadow: var(--sh) var(--sh) 0 var(--ink); }

@@ -76,6 +76,8 @@
         <label class="field">Recipe link helper <small>(optional — your own relay URL, see README)</small>
           <input id="relay" type="text" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="https://my-relay.workers.dev/?url=">
         </label>
+        <p>Aisle choices you've made with ⇅ are remembered for next time.</p>
+        <div class="row-actions"><button id="forget-aisles" class="btn ghost">Forget aisle choices</button></div>
       </details>
     </section>
 
@@ -146,6 +148,27 @@
       <div class="row-actions">
         <button type="button" id="w-cancel" class="btn ghost">Cancel</button>
         <button type="submit" class="btn primary">Start week</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- MOVE TO AISLE -->
+  <dialog id="aisle-dialog">
+    <form method="dialog">
+      <h2>Which aisle?</h2>
+      <p id="aisle-item" class="sheet-msg"></p>
+      <div id="aisle-options" class="aisle-grid"></div>
+      <label class="field">Or a new aisle
+        <span class="inline-field">
+          <input id="aisle-new" type="text" placeholder="e.g. Asian market, Costco">
+          <button type="button" id="aisle-new-go" class="btn small">Use</button>
+        </span>
+      </label>
+      <label class="check-inline">
+        <input id="aisle-remember" type="checkbox" checked> <span>Always put <b id="aisle-name"></b> here</span>
+      </label>
+      <div class="row-actions">
+        <button type="submit" class="btn ghost">Cancel</button>
       </div>
     </form>
   </dialog>
