@@ -330,3 +330,127 @@ dialog textarea { resize: vertical; line-height: 1.5; }
 }
 .section-label:first-child { margin-top: 0; }
 .section-label::after { content: ""; flex: 1; height: var(--b); background: var(--ink); }
+
+/* =====================================================================
+   Weeks + recipe book
+   ===================================================================== */
+[hidden] { display: none !important; }
+
+.kicker {
+  margin: 0 0 4px; font-size: 14px; font-weight: 900; letter-spacing: 2px; text-transform: uppercase;
+}
+
+/* "This week's recipes" panel */
+.panel {
+  border: var(--b) solid var(--ink); background: var(--card);
+  box-shadow: 6px 6px 0 var(--ink);
+  padding: 14px 14px 4px; margin: 4px 0 26px;
+}
+.panel .quick-add { margin: 0 0 12px; }
+.panel .quick-add button { background: var(--yellow); font-size: 30px; }
+.panel .quick-add button.busy { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.panel-title {
+  margin: 0 0 12px; font-size: 26px; line-height: 1; font-weight: 900; font-stretch: 62%; text-transform: uppercase;
+}
+.list-title { font-size: 34px; }
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.split .btn { padding: 10px 8px; font-size: 14px; }
+.split .btn:first-child { background: var(--lilac); color: #111; }
+
+.week-recipes { list-style: none; margin: 0; padding: 0; }
+.week-recipes:empty { display: none; }
+.wr {
+  --c: var(--yellow);
+  display: flex; align-items: center; gap: 12px;
+  border: var(--b) solid #111; background: var(--c); color: #111;
+  padding: 8px; margin-bottom: 10px;
+}
+.wr.c1 { --c: var(--mint); } .wr.c2 { --c: var(--sky); } .wr.c3 { --c: var(--tomato); }
+.wr img, .wr-dot {
+  flex: none; width: 52px; height: 52px; object-fit: cover;
+  border: 2px solid #111; background: #fff;
+}
+.wr-dot { display: grid; place-items: center; font-size: 30px; font-weight: 900; font-stretch: 62%; text-transform: uppercase; }
+.wr-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.wr-body b {
+  font-size: 20px; line-height: 1; font-weight: 900; font-stretch: 70%; text-transform: uppercase;
+  overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.wr-body a, .wr-body small { color: #111; font-size: 13px; font-weight: 800; text-decoration: none; }
+.wr-x { flex: none; border: 0; background: none; color: #111; font-size: 28px; font-weight: 900; padding: 0 6px; }
+
+/* search + form fields */
+.search {
+  display: block; width: 100%; margin: 0 0 18px;
+  font: inherit; font-size: 17px; font-weight: 600; padding: 12px 14px;
+  border: var(--b) solid var(--ink); border-radius: 0;
+  background: var(--card); color: var(--ink); outline: none;
+}
+.search:focus { box-shadow: var(--sh) var(--sh) 0 var(--tomato); }
+.field {
+  display: block; margin-bottom: 16px;
+  font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: 1.2px; color: var(--ink);
+}
+.field small { font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--muted); font-size: 13px; }
+.field input[type=text], .field input[type=date] {
+  display: block; width: 100%; margin-top: 6px;
+  font: inherit; font-size: 17px; font-weight: 600; text-transform: none; letter-spacing: 0;
+  padding: 12px; border: var(--b) solid var(--ink); border-radius: 0;
+  background: var(--card); color: var(--ink); outline: none;
+}
+.inline-field { display: flex; gap: 8px; align-items: stretch; margin-top: 6px; }
+.inline-field input[type=text] { margin-top: 0; flex: 1; min-width: 0; }
+.inline-field .btn { flex: none; }
+.sheet-msg {
+  margin: 0 0 16px; padding: 10px 12px;
+  background: var(--yellow); color: #111; border: 2px solid #111;
+  font-size: 14px; font-weight: 700;
+}
+
+/* recipe book extras */
+.recipe-img {
+  display: block; width: calc(100% + 32px); height: 150px; object-fit: cover;
+  margin: -16px -16px 14px; border-bottom: var(--b) solid #111;
+}
+.recipe .actions .in-week { background: #111; color: var(--mint); grid-column: 1 / -1; padding: 13px; font-size: 16px; }
+
+/* pick-from-book sheet */
+.pick-list { list-style: none; margin: 0; padding: 0; max-height: 52dvh; overflow-y: auto; }
+.pick {
+  display: flex; align-items: center; gap: 12px; cursor: pointer;
+  border: var(--b) solid var(--ink); background: var(--card); padding: 12px; margin-bottom: 8px;
+}
+.pick .box {
+  flex: none; width: 28px; height: 28px; border: var(--b) solid var(--ink);
+  display: grid; place-items: center; font-weight: 900; color: #111;
+}
+.pick.on { background: var(--mint); color: #111; }
+.pick.on .box { background: #fff; border-color: #111; }
+.pick .body { display: flex; flex-direction: column; min-width: 0; }
+.pick b { font-size: 18px; font-weight: 900; font-stretch: 75%; text-transform: uppercase; line-height: 1.05; }
+.pick small { font-size: 13px; font-weight: 700; opacity: .75; }
+
+/* weeks list */
+.weeks { list-style: none; margin: 0; padding: 0; }
+.wk {
+  display: flex; align-items: stretch; cursor: pointer;
+  border: var(--b) solid var(--ink); background: var(--card);
+  box-shadow: var(--sh) var(--sh) 0 var(--ink); margin-bottom: 14px;
+}
+.wk.current { background: var(--yellow); color: #111; box-shadow: 6px 6px 0 var(--ink); }
+.wk-date {
+  flex: none; width: 96px; padding: 10px; border-right: var(--b) solid var(--ink);
+  font-size: 30px; line-height: .9; font-weight: 900; font-stretch: 62%; text-transform: uppercase;
+  display: flex; flex-direction: column; justify-content: center;
+}
+.wk-date small { font-size: 11px; letter-spacing: 1px; font-stretch: 100%; margin-bottom: 4px; }
+.wk.current .wk-date { border-color: #111; }
+.wk-body { flex: 1; min-width: 0; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; }
+.wk-body b { font-size: 14px; font-weight: 900; text-transform: uppercase; letter-spacing: .5px; }
+.wk-body span { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.wk-tag {
+  align-self: flex-start; background: #111; color: var(--yellow) !important;
+  font-size: 11px !important; font-weight: 900 !important; letter-spacing: 1.5px; text-transform: uppercase; padding: 2px 6px;
+}
+.wk-x { flex: none; border: 0; background: none; color: inherit; font-size: 28px; font-weight: 900; padding: 0 12px; }

@@ -1,5 +1,5 @@
 // Offline support: serve the app shell from cache, update in the background.
-const CACHE = 'grocery-list-v4';
+const CACHE = 'grocery-list-v5';
 const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon.svg'];
 
 self.addEventListener('install', (e) => {

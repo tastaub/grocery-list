@@ -1,25 +1,73 @@
 (() => {
   'use strict';
 
-  const STORE_KEY = 'grocery-list:v1';
+  const STORE_KEY = 'grocery-list:v2';
+  const OLD_KEY = 'grocery-list:v1';
   const $ = (s) => document.querySelector(s);
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
-  // ---------- state ----------
-  let state = load();
+  /* =====================================================================
+     Dates — weeks are keyed by their shopping Sunday ("YYYY-MM-DD").
+     ===================================================================== */
+  const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const parseYmd = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+  const sundayOnOrBefore = (d) => addDays(d, -d.getDay());
+  const sundayOnOrAfter = (d) => addDays(d, (7 - d.getDay()) % 7);
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const shortDate = (s) => { const d = parseYmd(s); return `${MONTHS[d.getMonth()]} ${d.getDate()}`; };
+
+  /* =====================================================================
+     State
+     recipes: the recipe book   [{id, name, url, image, ingredients[], created}]
+     weeks:   one per Sunday    [{id, start, recipeIds[], items[]}]
+     item:    {id, key, name, section, checked, parts:[{qty, unit, note, src, srcName}]}
+     ===================================================================== */
+  let state; // loaded at the bottom, once every helper below is defined
+
+  function blankWeek(start) { return { id: uid(), start, recipeIds: [], items: [] }; }
 
   function load() {
     try {
       const s = JSON.parse(localStorage.getItem(STORE_KEY));
-      if (s && Array.isArray(s.items) && Array.isArray(s.recipes)) return s;
+      if (s && Array.isArray(s.weeks) && s.weeks.length && Array.isArray(s.recipes)) return s;
     } catch (_) { /* fall through */ }
-    return { items: [], recipes: [] };
+    return migrate();
   }
-  function save() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (_) {}
-  }
-  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
-  // ---------- ingredient parsing ----------
+  // Bring a v1 list (one flat list + recipes) forward into this week.
+  function migrate() {
+    const week = blankWeek(ymd(sundayOnOrBefore(today())));
+    const s = { v: 2, recipes: [], weeks: [week], currentWeekId: week.id, relay: '' };
+    try {
+      const old = JSON.parse(localStorage.getItem(OLD_KEY));
+      if (old && Array.isArray(old.recipes)) {
+        s.recipes = old.recipes.map((r) => ({ ...r, image: '', created: Date.now() }));
+        const byName = new Map(s.recipes.map((r) => [r.name, r.id]));
+        week.items = (old.items || []).map((i) => {
+          const srcs = i.sources || [];
+          srcs.forEach((n) => { const id = byName.get(n); if (id && !week.recipeIds.includes(id)) week.recipeIds.push(id); });
+          return {
+            id: i.id, key: i.key, name: i.name, section: i.section || categorize(i.name, i.parts[0]?.unit), checked: !!i.checked,
+            parts: i.parts.map((p, n) => {
+              const srcName = srcs[Math.min(n, srcs.length - 1)] || '';
+              return { qty: p.qty, unit: p.unit || '', note: p.note || '', src: byName.get(srcName) || null, srcName };
+            }),
+          };
+        });
+      }
+    } catch (err) { console.error('Could not migrate the old list', err); }
+    return s;
+  }
+
+  function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (_) {} }
+  const week = () => state.weeks.find((w) => w.id === state.currentWeekId) || state.weeks[0];
+  const recipeById = (id) => state.recipes.find((r) => r.id === id);
+
+  /* =====================================================================
+     Ingredient parsing
+     ===================================================================== */
   const UNICODE_FRAC = { '½': .5, '⅓': 1/3, '⅔': 2/3, '¼': .25, '¾': .75, '⅛': .125, '⅜': .375, '⅝': .625, '⅞': .875 };
   const UNITS = {
     cup: 'cup', cups: 'cup', c: 'cup',
@@ -40,6 +88,7 @@
   };
   const NUM = String.raw`(?:\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?\s*[½⅓⅔¼¾⅛⅜⅝⅞]?|[½⅓⅔¼¾⅛⅜⅝⅞])`;
   const QTY_RE = new RegExp(String.raw`^(${NUM})(?:\s*(?:-|–|to)\s*(${NUM}))?\s*`);
+  const unitOf = (w) => (Object.hasOwn(UNITS, w) ? UNITS[w] : Object.hasOwn(UNITS, w.toLowerCase()) ? UNITS[w.toLowerCase()] : '');
 
   function parseNum(s) {
     s = s.trim();
@@ -61,8 +110,6 @@
       .replace(/\s+/g, ' ')
       .trim();
   }
-
-  const unitOf = (w) => (Object.hasOwn(UNITS, w) ? UNITS[w] : Object.hasOwn(UNITS, w.toLowerCase()) ? UNITS[w.toLowerCase()] : '');
 
   // Read a leading amount ("1 ½ cups …") off the front of text.
   function takeQty(text) {
@@ -94,15 +141,28 @@
         text = text.slice(0, tail.index);
       }
     }
-    const name = text.trim() || raw.trim();
+    const name = shopName(text.trim()) || raw.trim();
     return { name, qty, unit, note, key: keyFor(name) };
+  }
+
+  // Strip cooking instructions a shopper doesn't need:
+  // "limes, cut into wedges" → "limes", "chopped fresh cilantro" → "fresh cilantro".
+  // Keeps real descriptions like "boneless, skinless chicken thighs" or "sausage, hot or sweet".
+  const PREP = '(?:diced|minced|chopped|sliced|grated|shredded|juiced|zested|cut|halved|quartered|peeled|seeded|cored|trimmed|drained|rinsed|divided|melted|softened|beaten|crumbled|cubed|torn|thawed|patted|pitted|smashed|crushed|finely|thinly|roughly|coarsely|plus|at|to|for|optional|or more|about|room|cooked|warmed|separated|packed|lightly|well)';
+  function shopName(name) {
+    let n = name
+      .replace(new RegExp(`,\\s*${PREP}\\b.*$`, 'i'), '')
+      .replace(/\s+(?:to taste|for serving|for garnish|as needed|plus more.*)$/i, '')
+      .replace(/^(?:(?:finely|thinly|roughly|coarsely|freshly)\s+)?(?:chopped|minced|diced|sliced|grated|shredded|cubed|crumbled|torn)\s+/i, '')
+      .trim();
+    return n || name;
   }
 
   function keyFor(name) {
     let k = name.toLowerCase()
       .replace(/\([^)]*\)/g, ' ')
       .split(/,| - | for | to taste/)[0]
-      .replace(/\b(fresh|boneless|skinless|large|medium|small|chopped|diced|minced|sliced|grated|shredded|peeled|ripe|optional)\b/g, ' ')
+      .replace(/\b(fresh|freshly|boneless|skinless|large|medium|small|chopped|diced|minced|sliced|grated|shredded|peeled|ripe|optional|finely|thinly|roughly)\b/g, ' ')
       .replace(/[^a-z0-9 ]/g, ' ')
       .replace(/\s+/g, ' ').trim();
     k = k.split(' ').map(singular).join(' ');
@@ -116,19 +176,73 @@
     return w;
   }
 
-  // ---------- list operations ----------
-  function addToList(raw, source, section) {
+  /* =====================================================================
+     Aisles — every item lands in a store section automatically.
+     Order of the rules matters ("chicken stock" is canned, not meat).
+     ===================================================================== */
+  const AISLES = ['Produce', 'Meat & Seafood', 'Dairy & Eggs', 'Bakery', 'Pasta & Grains', 'Canned & Jarred',
+    'Pantry', 'Frozen', 'Beverages', 'Snacks', 'Other'];
+  const AISLE_RULES = [
+    ['Frozen', /\bfrozen\b|\bice cream\b/],
+    ['Pantry', /\b(dried|powder|flakes?|peanut butter|almond butter|extract|salt|black pepper|white pepper|peppercorns?|cayenne|vinegar|oils?|sugar|flour|baking|cornstarch|honey|syrup|soy sauce|tamari|fish sauce|hot sauce|worcestershire|sriracha|mustard|mayo|mayonnaise|ketchup|spices?|seasoning|bouillon|cumin|paprika|cinnamon|nutmeg|turmeric|oregano|bay leaf|bay leaves|curry|sesame seeds?|panko|bread ?crumbs|yeast|cocoa|chocolate|nuts|almonds|walnuts|pecans|cashews|pine nuts|raisins|gochujang|miso|tahini|harissa)\b/],
+    ['Canned & Jarred', /\b(canned|tomato paste|crushed tomatoes|tomato sauce|marinara|passata|broth|stock|chickpeas?|garbanzo|cannellini|black beans?|kidney beans?|pinto beans?|white beans?|lentils?|coconut milk|artichoke|olives?|capers?|salsa|pickles?|tuna|anchov\w*|roasted red peppers?|chipotles?|sun-dried)\b/],
+    ['Pasta & Grains', /\b(pasta|spaghetti|penne|linguine|fettuccine|rigatoni|orzo|macaroni|noodles?|lasagna|orecchiette|campanelle|ziti|gnocchi|rice|quinoa|couscous|farro|barley|oats?|oatmeal|grits|polenta|cereal)\b/],
+    ['Bakery', /\b(bread|baguettes?|buns?|rolls?|tortillas?|pitas?|naan|bagels?|croissants?|sourdough|brioche|english muffins?|ciabatta|focaccia)\b/],
+    ['Meat & Seafood', /\b(chicken|beef|pork|sausages?|bacon|turkey|lamb|steaks?|ham|salmon|shrimp|prawns?|fish|cod|tilapia|halibut|scallops?|mussels?|clams?|prosciutto|chorizo|pancetta|veal|ribs?|brisket|meatballs?|crab|lobster|thighs?|breasts?|drumsticks?)\b/],
+    ['Dairy & Eggs', /\b(milk|butter|cream|cheese|cheddar|parmesan|parmigiano|mozzarella|feta|ricotta|pecorino|gruyere|gruyère|yogurt|yoghurt|eggs?|buttermilk|half-and-half|ghee|mascarpone|cr[eè]me fra[iî]che|burrata|halloumi)\b/],
+    ['Produce', /\b(apples?|avocados?|bananas?|basil|bean sprouts|bell peppers?|red peppers?|green peppers?|jalape[nñ]os?|poblanos?|serranos?|berries|blueberries|strawberries|raspberries|broccoli|broccolini|rabe|cabbage|carrots?|cauliflower|celery|cilantro|chives?|cucumbers?|dill|eggplants?|garlic|ginger|grapes?|herbs?|kale|leeks?|lemons?|lettuce|limes?|mangos?|mangoes|mint|mushrooms?|onions?|oranges?|parsley|peach(es)?|pears?|potato(es)?|rosemary|sage|scallions?|shallots?|spinach|squash|thyme|tomato(es)?|zucchini|arugula|romaine|fennel|radish(es)?|corn|beets?|asparagus|green beans|snap peas|peas|bok choy|chard|watercress|tomatillos?|plantains?|pineapple|melon|watermelon|cherries|lemongrass|microgreens|sprouts|greens)\b/],
+    ['Beverages', /\b(wine|beer|juice|coffee|tea|soda|seltzer|sparkling|kombucha|sake|vermouth|brandy|rum|vodka|tequila|bourbon)\b/],
+    ['Snacks', /\b(chips|crackers|pretzels|popcorn|cookies|granola bars?)\b/],
+  ];
+  function categorize(name, unit) {
+    const n = name.toLowerCase();
+    if (unit === 'can' || unit === 'jar') return 'Canned & Jarred';
+    for (const [aisle, re] of AISLE_RULES) if (re.test(n)) return aisle;
+    return 'Other';
+  }
+  // Map a pasted heading ("DAIRY", "MEAT & SEAFOOD") onto our aisle names so groups don't double up.
+  function canonicalSection(h) {
+    const s = h.toLowerCase();
+    const map = [[/produce|veg|fruit/, 'Produce'], [/meat|seafood|fish|butcher|deli/, 'Meat & Seafood'],
+      [/dairy|egg|cheese/, 'Dairy & Eggs'], [/bak|bread/, 'Bakery'], [/pasta|grain|rice/, 'Pasta & Grains'],
+      [/canned|jar/, 'Canned & Jarred'], [/pantry|spice|baking|dry goods/, 'Pantry'], [/frozen|freezer/, 'Frozen'],
+      [/drink|beverage|wine|beer|liquor|alcohol/, 'Beverages'], [/snack/, 'Snacks']];
+    for (const [re, name] of map) if (re.test(s)) return name;
+    return h.trim();
+  }
+
+  /* =====================================================================
+     List operations (always on the current week)
+     ===================================================================== */
+  function addToList(raw, src, section) {
     const p = parseIngredient(raw);
     if (!p) return false;
-    let item = state.items.find((i) => !i.checked && i.key === p.key);
+    const w = week();
+    let item = w.items.find((i) => !i.checked && i.key === p.key);
     if (!item) {
-      item = { id: uid(), key: p.key, name: p.name, parts: [], sources: [], checked: false };
-      state.items.push(item);
+      item = { id: uid(), key: p.key, name: p.name, section: section || categorize(p.name, p.unit), parts: [], checked: false };
+      w.items.push(item);
     }
-    if (section && !item.section) item.section = section;
-    item.parts.push(p.note ? { qty: null, unit: '', note: p.note } : { qty: p.qty, unit: p.unit });
-    if (source && !item.sources.includes(source)) item.sources.push(source);
+    item.parts.push({
+      qty: p.note ? null : p.qty, unit: p.note ? '' : p.unit, note: p.note,
+      src: src ? src.id : null, srcName: src ? src.name : '',
+    });
     return true;
+  }
+
+  function addRecipeToWeek(recipe) {
+    const w = week();
+    if (w.recipeIds.includes(recipe.id)) return false;
+    w.recipeIds.push(recipe.id);
+    recipe.ingredients.forEach((l) => addToList(l, recipe));
+    return true;
+  }
+
+  // Take a recipe back out of the week, along with the amounts it put on the list.
+  function removeRecipeFromWeek(recipeId, w = week()) {
+    w.recipeIds = w.recipeIds.filter((id) => id !== recipeId);
+    for (const item of w.items) item.parts = item.parts.filter((p) => p.src !== recipeId);
+    w.items = w.items.filter((i) => i.parts.length);
   }
 
   function formatQty(n) {
@@ -142,6 +256,9 @@
     return String(Math.round(n * 100) / 100);
   }
 
+  const PLURAL_UNITS = /^(cup|can|jar|bottle|box|bag|clove|bunch|head|stick|slice|sprig|stalk|wedge|pack|block|carton|pint|quart|gallon|pinch|dash|handful)$/;
+  const plural = (u, q) => (q > 1 && PLURAL_UNITS.test(u) ? u + (/(ch|sh|x)$/.test(u) ? 'es' : 's') : u);
+
   function amountText(item) {
     const byUnit = new Map();
     let uncounted = 0;
@@ -151,103 +268,349 @@
       if (qty == null) { uncounted++; continue; }
       byUnit.set(unit, (byUnit.get(unit) || 0) + qty);
     }
-    const plural = (u, q) => (q > 1 && /^(cup|can|jar|bottle|box|bag|clove|bunch|head|stick|slice|sprig|stalk|wedge|pack|block|carton|pint|quart|gallon|pinch|dash|handful)$/.test(u)
-      ? u + (/(ch|sh|x)$/.test(u) ? 'es' : 's') : u);
     const bits = [...byUnit].map(([u, q]) => formatQty(q) + (u ? ' ' + plural(u, q) : '')).concat(notes);
     if (bits.length === 0) return item.parts.length > 1 ? `×${item.parts.length}` : '';
     if (uncounted) bits.push(`+${uncounted}`);
     return bits.join(' + ');
   }
+  const sourceNames = (item) => [...new Set(item.parts.map((p) => (p.src && recipeById(p.src)?.name) || p.srcName).filter(Boolean))];
 
-  // ---------- rendering ----------
+  /* =====================================================================
+     Recipe import from a link.
+     Recipe sites publish their ingredients as schema.org JSON-LD; we read that.
+     Browsers block reading other sites from a web page, so we try the site
+     directly, then your own relay (Settings), then a few public relays.
+     ===================================================================== */
+  const decodeHtml = (s) => new DOMParser().parseFromString(String(s), 'text/html').documentElement.textContent.replace(/\s+/g, ' ').trim();
+
+  function findRecipeNode(node, depth = 0) {
+    if (!node || typeof node !== 'object' || depth > 6) return null;
+    if (Array.isArray(node)) { for (const n of node) { const r = findRecipeNode(n, depth + 1); if (r) return r; } return null; }
+    const types = [].concat(node['@type'] || []).map(String);
+    if (types.some((t) => /(^|\/)Recipe$/i.test(t))) return node;
+    for (const k of ['@graph', 'mainEntity', 'mainEntityOfPage', 'itemListElement', 'item']) {
+      const r = findRecipeNode(node[k], depth + 1); if (r) return r;
+    }
+    return null;
+  }
+
+  function imageUrl(img) {
+    if (!img) return '';
+    if (typeof img === 'string') return img;
+    if (Array.isArray(img)) return imageUrl(img[0]);
+    return img.url || img.contentUrl || '';
+  }
+
+  function parseRecipeHtml(html, pageUrl) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    let name = '', ingredients = [], image = '';
+    for (const s of doc.querySelectorAll('script[type="application/ld+json"]')) {
+      let data;
+      try { data = JSON.parse(s.textContent.trim()); }
+      catch (_) { try { data = JSON.parse(s.textContent.trim().replace(/[\u0000-\u001f]+/g, ' ')); } catch (_) { continue; } }
+      const r = findRecipeNode(data);
+      if (!r) continue;
+      name = decodeHtml(r.name || r.headline || '');
+      ingredients = [].concat(r.recipeIngredient || r.ingredients || []).map(decodeHtml).filter(Boolean);
+      image = imageUrl(r.image);
+      if (ingredients.length) break;
+    }
+    if (!ingredients.length) { // microdata fallback
+      ingredients = [...doc.querySelectorAll('[itemprop="recipeIngredient"],[itemprop="ingredients"]')]
+        .map((e) => decodeHtml(e.textContent)).filter(Boolean);
+    }
+    if (!ingredients.length) return null;
+    if (!name) name = decodeHtml(doc.querySelector('meta[property="og:title"]')?.content || doc.title || '');
+    if (!image) image = doc.querySelector('meta[property="og:image"]')?.content || '';
+    try { if (image) image = new URL(image, pageUrl).href; } catch (_) { image = ''; }
+    return { name: name || prettyUrl(pageUrl), ingredients, image };
+  }
+
+  function relayRoutes(url) {
+    const e = encodeURIComponent(url);
+    const routes = [url];
+    const custom = (state.relay || '').trim();
+    if (custom) routes.push(custom.includes('{url}') ? custom.replace('{url}', e) : custom + e);
+    routes.push(`https://corsproxy.io/?url=${e}`, `https://api.allorigins.win/raw?url=${e}`, `https://api.codetabs.com/v1/proxy?quest=${e}`);
+    return routes;
+  }
+
+  async function fetchRecipe(url) {
+    for (const route of relayRoutes(url)) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 12000);
+      try {
+        const res = await fetch(route, { signal: ctrl.signal, credentials: 'omit' });
+        if (!res.ok) continue;
+        const rec = parseRecipeHtml(await res.text(), url);
+        if (rec) return rec;
+      } catch (_) { /* try next route */ }
+      finally { clearTimeout(timer); }
+    }
+    return null;
+  }
+
+  function normalizeUrl(u) {
+    u = u.trim();
+    if (!u) return '';
+    if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+    return u;
+  }
+  const sameUrl = (a, b) => {
+    const n = (u) => { try { const x = new URL(normalizeUrl(u)); return (x.hostname.replace(/^www\./, '') + x.pathname).replace(/\/$/, '').toLowerCase(); } catch (_) { return u; } };
+    return !!a && !!b && n(a) === n(b);
+  };
+  function prettyUrl(u) {
+    try { const x = new URL(u); return x.hostname.replace(/^www\./, '') + (x.pathname.length > 1 ? x.pathname.replace(/\/$/, '') : ''); }
+    catch (_) { return u; }
+  }
+  function extractUrls(text) {
+    const found = text.match(/https?:\/\/[^\s<>"']+/gi);
+    if (found) return [...new Set(found.map((u) => u.replace(/[),.;]+$/, '')))];
+    const t = text.trim();
+    return /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(t) ? [normalizeUrl(t)] : [];
+  }
+
+  /* =====================================================================
+     Rendering
+     ===================================================================== */
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const safeHref = (u) => (/^https?:\/\//i.test(u) ? esc(u) : '#');
+  let view = 'week';
+
+  function renderHeader() {
+    const w = week();
+    const titles = { week: shortDate(w.start), book: 'Recipe Book', weeks: 'Weeks' };
+    $('#title').textContent = titles[view];
+    $('#kicker').textContent = view === 'week' ? 'Week of' : '';
+    $('#kicker').hidden = view !== 'week';
+    const total = w.items.length, done = w.items.filter((i) => i.checked).length;
+    const badge = $('#badge');
+    badge.hidden = view !== 'week' || !total;
+    badge.textContent = `${done}/${total}`;
+    $('#tab-count').textContent = total - done || '';
+  }
+
+  function renderWeekRecipes() {
+    const w = week();
+    const list = w.recipeIds.map(recipeById).filter(Boolean);
+    $('#week-recipes').innerHTML = list.map((r, n) => `
+      <li class="wr c${n % 4}" data-id="${r.id}">
+        ${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-letter="${esc(r.name.slice(0, 1))}">` : `<span class="wr-dot">${esc(r.name.slice(0, 1))}</span>`}
+        <span class="wr-body">
+          <b>${esc(r.name)}</b>
+          ${r.url ? `<a href="${safeHref(r.url)}" target="_blank" rel="noopener">${esc(prettyUrl(r.url).split('/')[0])} ↗</a>` : `<small>${r.ingredients.length} ingredients</small>`}
+        </span>
+        <button class="wr-x" data-remove="${r.id}" aria-label="Remove ${esc(r.name)} from this week">×</button>
+      </li>`).join('');
+  }
 
   function renderList() {
+    const w = week();
     const ul = $('#items');
-    const todo = state.items.filter((i) => !i.checked);
-    const done = state.items.filter((i) => i.checked);
+    const todo = w.items.filter((i) => !i.checked);
+    const done = w.items.filter((i) => i.checked);
     const row = (i) => {
       const qty = amountText(i);
+      const srcs = sourceNames(i);
       return `<li class="item${i.checked ? ' checked' : ''}" data-id="${i.id}">
         <span class="box">${i.checked ? '✓' : ''}</span>
         <span class="body">
           <span class="name">${qty ? `<span class="qty">${esc(qty)}</span>` : ''}${esc(i.name)}</span>
-          ${i.sources.length ? `<span class="src">${esc(i.sources.join(' · '))}</span>` : ''}
+          ${srcs.length ? `<span class="src">${esc(srcs.join(' · '))}</span>` : ''}
         </span>
         <button class="del" data-del="${i.id}" aria-label="Remove">×</button>
       </li>`;
     };
-    // Group items still to buy by aisle section (from pasted headings), in first-seen order.
-    const sections = [...new Set(todo.map((i) => i.section || ''))].sort((a, b) => (a ? 1 : 0) - (b ? 1 : 0));
-    const grouped = sections.length > 1 || sections[0]
-      ? sections.map((s) => (s ? `<li class="section-label">${esc(s)}</li>` : '') + todo.filter((i) => (i.section || '') === s).map(row).join('')).join('')
-      : todo.map(row).join('');
-    ul.innerHTML = grouped +
+    // Group by aisle: store order first, then any custom headings in first-seen order.
+    const present = [...new Set(todo.map((i) => i.section || 'Other'))];
+    const order = [...AISLES.filter((a) => present.includes(a) && a !== 'Other'),
+      ...present.filter((s) => !AISLES.includes(s)), ...(present.includes('Other') ? ['Other'] : [])];
+    ul.innerHTML = order.map((s) => `<li class="section-label">${esc(s)}</li>` +
+      todo.filter((i) => (i.section || 'Other') === s).map(row).join('')).join('') +
       (done.length ? `<li class="group-label">In cart (${done.length})</li>` + done.map(row).join('') : '');
 
-    const total = state.items.length;
+    const total = w.items.length;
     $('#list-empty').style.display = total ? 'none' : '';
     $('#list-actions').style.display = total ? '' : 'none';
     $('#list-summary').textContent = total ? `${todo.length} to get · ${done.length} in cart` : '';
-    $('#tab-count').textContent = todo.length || '';
-    const badge = $('#badge');
-    badge.hidden = !total || !$('#view-list').classList.contains('active');
-    badge.textContent = total ? `${done.length}/${total}` : '';
+    renderHeader();
   }
 
-  function renderRecipes() {
-    const ul = $('#recipes');
-    ul.innerHTML = state.recipes.map((r) => `
+  function timesCooked(id) { return state.weeks.filter((w) => w.recipeIds.includes(id)).length; }
+  function lastCooked(id) {
+    const ws = state.weeks.filter((w) => w.recipeIds.includes(id)).map((w) => w.start).sort();
+    return ws.length ? ws[ws.length - 1] : '';
+  }
+  function matches(r, q) {
+    if (!q) return true;
+    q = q.toLowerCase();
+    return r.name.toLowerCase().includes(q) || r.ingredients.some((i) => i.toLowerCase().includes(q)) || (r.url || '').toLowerCase().includes(q);
+  }
+  const bookOrder = () => [...state.recipes].sort((a, b) =>
+    (lastCooked(b.id) || '').localeCompare(lastCooked(a.id) || '') || (b.created || 0) - (a.created || 0));
+
+  function renderBook() {
+    const q = $('#book-search').value.trim();
+    const inWeek = new Set(week().recipeIds);
+    const list = bookOrder().filter((r) => matches(r, q));
+    $('#recipes').innerHTML = list.map((r) => {
+      const n = timesCooked(r.id), last = lastCooked(r.id);
+      return `
       <li class="recipe" data-id="${r.id}">
+        ${r.image ? `<img class="recipe-img" src="${esc(r.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
         <h3>${esc(r.name)}</h3>
-        ${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(prettyUrl(r.url))}</a>` : ''}
-        <div class="meta">${r.ingredients.length} ingredient${r.ingredients.length === 1 ? '' : 's'}</div>
+        ${r.url ? `<a href="${safeHref(r.url)}" target="_blank" rel="noopener">${esc(prettyUrl(r.url))}</a>` : ''}
+        <div class="meta">${r.ingredients.length} ingredient${r.ingredients.length === 1 ? '' : 's'}${n ? ` · made ${n}× · last ${shortDate(last)}` : ''}</div>
         <ul class="ing">${r.ingredients.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
         <div class="actions">
-          <button class="btn small" data-act="add">Add to list</button>
+          ${inWeek.has(r.id)
+            ? `<button class="btn small in-week" data-act="unweek">✓ In this week</button>`
+            : `<button class="btn small" data-act="add">Add to week</button>`}
           <button class="btn small ghost" data-act="toggle">Show</button>
           <button class="btn small ghost" data-act="edit">Edit</button>
           <button class="btn small ghost danger" data-act="delete">Delete</button>
         </div>
-      </li>`).join('');
+      </li>`;
+    }).join('');
     $('#recipes-empty').style.display = state.recipes.length ? 'none' : '';
+    $('#relay').value = state.relay || '';
   }
 
-  function prettyUrl(u) {
-    try { const x = new URL(u); return x.hostname.replace(/^www\./, '') + (x.pathname.length > 1 ? x.pathname : ''); }
-    catch (_) { return u; }
+  function renderWeeks() {
+    const sorted = [...state.weeks].sort((a, b) => b.start.localeCompare(a.start));
+    $('#weeks').innerHTML = sorted.map((w) => {
+      const done = w.items.filter((i) => i.checked).length;
+      const names = w.recipeIds.map(recipeById).filter(Boolean).map((r) => r.name);
+      const current = w.id === state.currentWeekId;
+      return `<li class="wk${current ? ' current' : ''}" data-id="${w.id}">
+        <div class="wk-date"><small>Week of</small>${esc(shortDate(w.start))}</div>
+        <div class="wk-body">
+          ${current ? '<span class="wk-tag">Open</span>' : ''}
+          <b>${w.recipeIds.length} recipe${w.recipeIds.length === 1 ? '' : 's'} · ${done}/${w.items.length} items</b>
+          ${names.length ? `<span>${esc(names.join(' · '))}</span>` : '<span>No recipes</span>'}
+        </div>
+        ${state.weeks.length > 1 ? `<button class="wk-x" data-delweek="${w.id}" aria-label="Delete week">×</button>` : ''}
+      </li>`;
+    }).join('');
   }
 
-  function render() { renderList(); renderRecipes(); }
+  function render() { renderWeekRecipes(); renderList(); renderBook(); renderWeeks(); renderHeader(); }
 
-  // ---------- toast with undo ----------
+  /* ---------- toast with undo ---------- */
   let toastTimer;
-  function toast(msg, undo) {
+  function toast(msg, undo, ms = 3500) {
     const t = $('#toast');
     t.innerHTML = esc(msg) + (undo ? ' <button>Undo</button>' : '');
     if (undo) t.querySelector('button').onclick = () => { undo(); t.classList.remove('show'); };
     t.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), 3500);
+    if (ms) toastTimer = setTimeout(() => t.classList.remove('show'), ms);
   }
-  function snapshot() { return JSON.stringify(state); }
+  const snapshot = () => JSON.stringify(state);
   function restore(snap) { state = JSON.parse(snap); save(); render(); }
+  function commit() { save(); render(); }
 
-  // ---------- events: tabs ----------
-  document.querySelectorAll('.tab').forEach((btn) => btn.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b === btn));
-    document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + btn.dataset.view));
-    $('#title').textContent = btn.dataset.view === 'list' ? 'Grocery List' : 'Recipes';
-    renderList();
+  /* =====================================================================
+     Events: tabs
+     ===================================================================== */
+  function show(v) {
+    view = v;
+    document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+    document.querySelectorAll('.view').forEach((s) => s.classList.toggle('active', s.id === 'view-' + v));
+    render();
     window.scrollTo(0, 0);
-  }));
+  }
+  document.querySelectorAll('.tab').forEach((btn) => btn.addEventListener('click', () => show(btn.dataset.view)));
 
-  // ---------- events: list ----------
-  // Turn pasted text into individual items. Newlines always split; commas split
-  // only when the whole thing is one line ("milk, eggs, bread"), so recipe-style
-  // lines like "2 cloves garlic, minced" stay intact.
+  /* =====================================================================
+     Events: week recipes
+     ===================================================================== */
+  const failedQueue = [];
+
+  $('#link-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = $('#link-input');
+    const urls = extractUrls(input.value);
+    if (!urls.length) { toast('Paste a link that starts with https://'); return; }
+    const go = $('#link-go');
+    go.disabled = true; go.classList.add('busy');
+    const snap = snapshot();
+    const added = [];
+    for (const [n, url] of urls.entries()) {
+      toast(urls.length > 1 ? `Reading recipe ${n + 1} of ${urls.length}…` : 'Reading recipe…', null, 0);
+      let recipe = state.recipes.find((r) => sameUrl(r.url, url));
+      if (!recipe) {
+        const got = await fetchRecipe(url);
+        if (!got) { failedQueue.push(url); continue; }
+        recipe = { id: uid(), name: got.name, url, image: got.image, ingredients: got.ingredients, created: Date.now() };
+        state.recipes.push(recipe);
+      }
+      if (addRecipeToWeek(recipe)) added.push(recipe);
+    }
+    go.disabled = false; go.classList.remove('busy');
+    input.value = '';
+    commit();
+    if (added.length) {
+      const count = added.reduce((s, r) => s + r.ingredients.length, 0);
+      toast(added.length === 1 ? `Added ${added[0].name} · ${count} items` : `Added ${added.length} recipes · ${count} items`, () => restore(snap), 5000);
+    } else if (!failedQueue.length) {
+      toast('Already in this week');
+    } else {
+      $('#toast').classList.remove('show');
+    }
+    openNextFailed();
+  });
+
+  // A page we couldn't read opens the editor with the link filled in.
+  function openNextFailed() {
+    const url = failedQueue.shift();
+    if (!url) return;
+    openEditor(null, { url, msg: `Couldn't read the ingredients from ${prettyUrl(url).split('/')[0]}. Paste them below (or tap Fetch to retry).`, addToWeek: true });
+  }
+
+  $('#week-recipes').addEventListener('click', (e) => {
+    const x = e.target.closest('[data-remove]');
+    if (!x) return;
+    const r = recipeById(x.dataset.remove);
+    const snap = snapshot();
+    removeRecipeFromWeek(r.id);
+    commit();
+    toast(`Removed ${r.name} and its items`, () => restore(snap));
+  });
+
+  $('#type-recipe').addEventListener('click', () => openEditor(null, { addToWeek: true }));
+
+  /* ---------- pick from recipe book ---------- */
+  const pickDialog = $('#pick-dialog');
+  function renderPick() {
+    const q = $('#pick-search').value.trim();
+    const inWeek = new Set(week().recipeIds);
+    const list = bookOrder().filter((r) => matches(r, q));
+    $('#pick-list').innerHTML = list.map((r) => {
+      const last = lastCooked(r.id);
+      return `<li class="pick${inWeek.has(r.id) ? ' on' : ''}" data-id="${r.id}">
+        <span class="box">${inWeek.has(r.id) ? '✓' : ''}</span>
+        <span class="body"><b>${esc(r.name)}</b><small>${r.ingredients.length} ingredients${last ? ` · last ${shortDate(last)}` : ''}</small></span>
+      </li>`;
+    }).join('');
+    $('#pick-empty').hidden = state.recipes.length > 0;
+  }
+  $('#pick-from-book').addEventListener('click', () => { $('#pick-search').value = ''; renderPick(); pickDialog.showModal(); });
+  $('#pick-search').addEventListener('input', renderPick);
+  $('#pick-list').addEventListener('click', (e) => {
+    const li = e.target.closest('.pick');
+    if (!li) return;
+    const r = recipeById(li.dataset.id);
+    if (week().recipeIds.includes(r.id)) removeRecipeFromWeek(r.id); else addRecipeToWeek(r);
+    commit(); renderPick();
+  });
+
+  /* =====================================================================
+     Events: shopping list
+     ===================================================================== */
   // Headings ("Produce:", or an un-bulleted ALL-CAPS line in a bulleted list) become
-  // aisle sections on the list instead of items.
+  // aisle sections instead of items.
   const BULLET_RE = /^\s*(?:[-*•·▢□☐◦‣]|\d+[.)]\s|\[[ xX]?\])/;
   function splitBulk(text) {
     const raw = text.split(/\r?\n/).filter((l) => l.trim());
@@ -257,7 +620,6 @@
 
     if (raw.length === 1 && !isHeading(raw[0])) {
       // "bread, butter, jam" splits; "2 cloves garlic, minced" (starts with an amount) doesn't.
-      // Commas inside parentheses never split.
       const one = cleanLine(raw[0]);
       const parts = QTY_RE.test(one) ? one.split(';') : one.split(/[,;](?![^()]*\))/);
       return parts.map(cleanLine).filter(Boolean).map((t) => ({ text: t, section: '' }));
@@ -265,7 +627,7 @@
     const out = [];
     let section = '';
     for (const l of raw) {
-      if (isHeading(l)) { section = cleanLine(l).replace(/:\s*$/, ''); continue; }
+      if (isHeading(l)) { section = canonicalSection(cleanLine(l).replace(/:\s*$/, '')); continue; }
       for (const t of l.split(';').map(cleanLine).filter(Boolean)) out.push({ text: t, section });
     }
     return out;
@@ -275,7 +637,7 @@
     if (!entries.length) return;
     const snap = snapshot();
     entries.forEach((e) => addToList(e.text, null, e.section));
-    save(); renderList();
+    commit();
     if (entries.length > 1) toast(`Added ${entries.length} items`, () => restore(snap));
   }
 
@@ -286,7 +648,6 @@
     input.value = '';
   });
 
-  // Pasting several lines into the quick-add box opens the bulk sheet to review.
   $('#quick-input').addEventListener('paste', (e) => {
     const text = (e.clipboardData || window.clipboardData).getData('text');
     if (!/\n/.test(text.trim())) return;
@@ -316,91 +677,129 @@
   });
 
   $('#items').addEventListener('click', (e) => {
+    const w = week();
     const del = e.target.closest('[data-del]');
     if (del) {
       const snap = snapshot();
-      state.items = state.items.filter((i) => i.id !== del.dataset.del);
-      save(); renderList();
+      w.items = w.items.filter((i) => i.id !== del.dataset.del);
+      commit();
       toast('Item removed', () => restore(snap));
       return;
     }
     const li = e.target.closest('.item');
     if (!li) return;
-    const item = state.items.find((i) => i.id === li.dataset.id);
+    const item = w.items.find((i) => i.id === li.dataset.id);
     item.checked = !item.checked;
     if (navigator.vibrate) navigator.vibrate(10);
     save(); renderList();
   });
 
   $('#clear-checked').addEventListener('click', () => {
-    const n = state.items.filter((i) => i.checked).length;
+    const w = week();
+    const n = w.items.filter((i) => i.checked).length;
     if (!n) return toast('Nothing checked yet');
     const snap = snapshot();
-    state.items = state.items.filter((i) => !i.checked);
-    save(); renderList();
+    w.items = w.items.filter((i) => !i.checked);
+    commit();
     toast(`Cleared ${n} item${n === 1 ? '' : 's'}`, () => restore(snap));
   });
 
   $('#clear-all').addEventListener('click', () => {
-    if (!state.items.length) return;
+    const w = week();
+    if (!w.items.length) return;
     const snap = snapshot();
-    state.items = [];
-    save(); renderList();
+    w.items = [];
+    commit();
     toast('List cleared', () => restore(snap));
   });
 
-  // ---------- events: recipes ----------
+  /* =====================================================================
+     Events: recipe editor
+     ===================================================================== */
   const dialog = $('#recipe-dialog');
   let editingId = null;
 
-  function openEditor(recipe) {
+  function openEditor(recipe, { url = '', msg = '', addToWeek = false } = {}) {
     editingId = recipe ? recipe.id : null;
     $('#recipe-dialog-title').textContent = recipe ? 'Edit recipe' : 'New recipe';
     $('#r-name').value = recipe ? recipe.name : '';
-    $('#r-url').value = recipe ? recipe.url : '';
+    $('#r-url').value = recipe ? recipe.url || '' : url;
     $('#r-ingredients').value = recipe ? recipe.ingredients.join('\n') : '';
-    $('#r-add').checked = !recipe;
+    $('#r-add').checked = recipe ? week().recipeIds.includes(recipe.id) : addToWeek;
+    $('#recipe-msg').hidden = !msg;
+    $('#recipe-msg').textContent = msg;
+    dialog.dataset.image = recipe ? recipe.image || '' : '';
     dialog.showModal();
   }
 
-  $('#new-recipe').addEventListener('click', () => openEditor(null));
-  $('#r-cancel').addEventListener('click', () => dialog.close());
+  $('#new-recipe').addEventListener('click', () => openEditor(null, { addToWeek: false }));
+  $('#r-cancel').addEventListener('click', () => { dialog.close(); openNextFailed(); });
+
+  $('#r-fetch').addEventListener('click', async () => {
+    const url = normalizeUrl($('#r-url').value);
+    if (!url) return;
+    const btn = $('#r-fetch');
+    btn.disabled = true; btn.textContent = '…';
+    const got = await fetchRecipe(url);
+    btn.disabled = false; btn.textContent = 'Fetch';
+    const msg = $('#recipe-msg');
+    msg.hidden = false;
+    if (!got) { msg.textContent = "Couldn't read that page. Paste the ingredients below."; return; }
+    if (!$('#r-name').value.trim()) $('#r-name').value = got.name;
+    $('#r-ingredients').value = got.ingredients.join('\n');
+    dialog.dataset.image = got.image;
+    msg.textContent = `Found ${got.ingredients.length} ingredients.`;
+  });
 
   $('#recipe-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const name = $('#r-name').value.trim();
     if (!name) return;
-    let url = $('#r-url').value.trim();
-    if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
+    const url = normalizeUrl($('#r-url').value);
     const ingredients = $('#r-ingredients').value.split('\n').map(cleanLine).filter(Boolean);
+    const image = dialog.dataset.image || '';
+    const wantInWeek = $('#r-add').checked;
 
-    let recipe;
-    if (editingId) {
-      recipe = state.recipes.find((r) => r.id === editingId);
-      Object.assign(recipe, { name, url, ingredients });
+    let recipe = editingId && recipeById(editingId);
+    if (recipe) {
+      const wasInWeek = week().recipeIds.includes(recipe.id);
+      if (wasInWeek) removeRecipeFromWeek(recipe.id); // re-add below with the edited ingredients
+      Object.assign(recipe, { name, url, ingredients, image });
+      if (wasInWeek && wantInWeek) addRecipeToWeek(recipe);
     } else {
-      recipe = { id: uid(), name, url, ingredients };
-      state.recipes.unshift(recipe);
+      recipe = { id: uid(), name, url, ingredients, image, created: Date.now() };
+      state.recipes.push(recipe);
     }
-    if ($('#r-add').checked) {
-      ingredients.forEach((l) => addToList(l, name));
-      toast(`Added ${ingredients.length} items to list`);
+    if (wantInWeek && !week().recipeIds.includes(recipe.id)) {
+      addRecipeToWeek(recipe);
+      toast(`Added ${recipe.name} · ${ingredients.length} items`);
     }
-    save(); render();
+    commit();
     dialog.close();
+    openNextFailed();
   });
+
+  /* ---------- recipe book ---------- */
+  $('#book-search').addEventListener('input', renderBook);
 
   $('#recipes').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-act]');
     if (!btn) return;
     const li = btn.closest('.recipe');
-    const recipe = state.recipes.find((r) => r.id === li.dataset.id);
+    const recipe = recipeById(li.dataset.id);
     switch (btn.dataset.act) {
       case 'add': {
         const snap = snapshot();
-        recipe.ingredients.forEach((l) => addToList(l, recipe.name));
-        save(); renderList();
-        toast(`Added ${recipe.ingredients.length} items`, () => restore(snap));
+        addRecipeToWeek(recipe);
+        commit();
+        toast(`Added to week of ${shortDate(week().start)}`, () => restore(snap));
+        break;
+      }
+      case 'unweek': {
+        const snap = snapshot();
+        removeRecipeFromWeek(recipe.id);
+        commit();
+        toast('Removed from this week', () => restore(snap));
         break;
       }
       case 'toggle':
@@ -412,20 +811,87 @@
         break;
       case 'delete': {
         const snap = snapshot();
+        removeRecipeFromWeek(recipe.id); // past weeks keep their lists as they were
+        state.weeks.forEach((w) => { w.recipeIds = w.recipeIds.filter((id) => id !== recipe.id); });
         state.recipes = state.recipes.filter((r) => r.id !== recipe.id);
-        save(); renderRecipes();
+        commit();
         toast('Recipe deleted', () => restore(snap));
         break;
       }
     }
   });
 
-  // ---------- backup ----------
+  /* =====================================================================
+     Events: weeks
+     ===================================================================== */
+  const weekDialog = $('#week-dialog');
+  function suggestedSunday() {
+    let d = sundayOnOrAfter(today());
+    const taken = new Set(state.weeks.map((w) => w.start));
+    while (taken.has(ymd(d))) d = addDays(d, 7);
+    return ymd(d);
+  }
+  $('#new-week').addEventListener('click', () => {
+    $('#w-date').value = suggestedSunday();
+    const left = week().items.filter((i) => !i.checked).length;
+    $('#w-carry-n').textContent = left;
+    $('#w-carry').checked = false;
+    $('#w-carry-row').hidden = !left;
+    weekDialog.showModal();
+  });
+  $('#w-cancel').addEventListener('click', () => weekDialog.close());
+  $('#week-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const start = $('#w-date').value;
+    if (!start) return;
+    const existing = state.weeks.find((w) => w.start === start);
+    const prev = week();
+    let w = existing;
+    if (!w) {
+      w = blankWeek(start);
+      if ($('#w-carry').checked) {
+        w.items = prev.items.filter((i) => !i.checked).map((i) => ({
+          ...i, id: uid(), parts: i.parts.map((p) => ({ ...p, src: null, srcName: p.srcName || '' })),
+        }));
+      }
+      state.weeks.push(w);
+    }
+    state.currentWeekId = w.id;
+    save();
+    weekDialog.close();
+    show('week');
+    toast(existing ? `Opened week of ${shortDate(start)}` : `New week · ${shortDate(start)}`);
+  });
+
+  $('#weeks').addEventListener('click', (e) => {
+    const x = e.target.closest('[data-delweek]');
+    if (x) {
+      const snap = snapshot();
+      state.weeks = state.weeks.filter((w) => w.id !== x.dataset.delweek);
+      if (!state.weeks.some((w) => w.id === state.currentWeekId)) {
+        state.currentWeekId = [...state.weeks].sort((a, b) => b.start.localeCompare(a.start))[0].id;
+      }
+      commit();
+      toast('Week deleted', () => restore(snap));
+      return;
+    }
+    const li = e.target.closest('.wk');
+    if (!li) return;
+    state.currentWeekId = li.dataset.id;
+    save();
+    show('week');
+  });
+
+  /* =====================================================================
+     Settings & backup
+     ===================================================================== */
+  $('#relay').addEventListener('change', (e) => { state.relay = e.target.value.trim(); save(); toast(state.relay ? 'Link helper saved' : 'Link helper cleared'); });
+
   $('#export').addEventListener('click', () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `grocery-list-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `grocery-list-${ymd(new Date())}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
@@ -435,9 +901,9 @@
     if (!file) return;
     try {
       const data = JSON.parse(await file.text());
-      if (!Array.isArray(data.items) || !Array.isArray(data.recipes)) throw new Error('bad file');
+      if (!Array.isArray(data.weeks) || !data.weeks.length || !Array.isArray(data.recipes)) throw new Error('bad file');
       const snap = snapshot();
-      state = data; save(); render();
+      state = data; commit();
       toast('Imported', () => restore(snap));
     } catch (_) {
       toast('That file could not be imported');
@@ -445,13 +911,27 @@
     e.target.value = '';
   });
 
-  // sync across tabs
+  // Recipe photos that fail to load: letter tile on the week card, nothing in the book.
+  document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement)) return;
+    if (img.classList.contains('recipe-img')) { img.remove(); return; }
+    if (img.dataset.letter != null) {
+      const dot = document.createElement('span');
+      dot.className = 'wr-dot'; dot.textContent = img.dataset.letter;
+      img.replaceWith(dot);
+    }
+  }, true);
+
+  // sync across browser tabs
   window.addEventListener('storage', (e) => { if (e.key === STORE_KEY) { state = load(); render(); } });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
+  state = load();
+  save();
   render();
 
-  // expose parser for testing in the console
-  window.__grocery = { parseIngredient, keyFor };
+  // exposed for testing in the console
+  window.__grocery = { parseIngredient, keyFor, categorize, splitBulk, parseRecipeHtml, extractUrls };
 })();

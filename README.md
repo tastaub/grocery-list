@@ -1,34 +1,60 @@
 # Grocery List
 
-A mobile-first grocery list that builds itself from your recipes.
+A mobile-first grocery list organized by week. Paste the links to this week's recipes and it
+pulls out every ingredient, merges them into one list sorted by aisle, and saves the recipes
+to your recipe book for next time.
 
-- **Recipes** – save a recipe name, a link to the original, and its ingredients (paste them one per line).
-- **Build a list** – tap *Add to list* on any recipe. Matching ingredients are merged
-  (e.g. `1 cup milk` + `½ cup milk` → `1½ cup milk`) and each item shows which recipe it came from.
-- **Shop** – tap an item to check it off; checked items drop to an "In cart" section.
-  *Clear checked* removes them. Every delete has an Undo.
-- **Quick add** – type one-off items at the top of the list.
-- **Bulk add** – tap *Paste a whole list* (or paste several lines into the quick-add box) to add
-  many items at once. One per line, or comma-separated on a single line. Bullets, `[ ]` checkboxes
-  are cleaned up, and duplicates merge. Headings (`Produce:` or an ALL-CAPS line like `DAIRY`)
-  become aisle sections on the list, and amounts written after the name — `Lemons (3)`,
-  `Cream cheese (8 oz block)` — are read as quantities.
-- **Works offline** and can be added to your phone's home screen.
-- **Backup** – data lives in your browser (localStorage). Use *Recipes → Backup & restore* to export/import JSON.
+Live at **https://tastaub.github.io/grocery-list/** — add it to your phone's home screen.
 
-No build step, no dependencies — just static files.
+## How it works
+
+**List tab — this week**
+- **Paste recipe links** (one or several at once). The app reads each recipe's ingredients,
+  adds them to the list, and saves the recipe in your book. If a site can't be read, the recipe
+  form opens with the link filled in so you can paste the ingredients.
+- **From recipe book** — tick old favorites to add them to the week.
+- **Type one in** — add a recipe by hand.
+- Removing a recipe (×) takes its ingredients back off the list.
+- The list merges duplicates (`1 cup` + `½ cup` milk → `1½ cups`), drops cooking notes
+  ("limes, cut into wedges" → "limes"), shows which recipes need each item, and groups
+  everything by aisle: Produce, Meat & Seafood, Dairy & Eggs, Bakery, Pasta & Grains,
+  Canned & Jarred, Pantry, Frozen, Beverages, Snacks.
+- Tap to check items off; they drop into "In cart". Every delete has Undo.
+- **Quick add** / **Paste a whole list** for extra items. Pasted lists keep their headings
+  (`PRODUCE`, `Dairy:`) and read amounts like `Lemons (3)` or `Cream cheese (8 oz block)`.
+
+**Weeks tab**
+- Each week is named for its shopping Sunday and keeps its own recipes and list.
+- **Start new week** picks the next free Sunday and starts empty. Optionally bring over
+  anything you didn't get. Older weeks stay saved — tap one to reopen it.
+
+**Book tab**
+- Every recipe you've used, most recent first, with how often you've made it.
+  Search by name or ingredient, add to this week, edit, or delete.
+- **Settings & backup**: export/import everything as a JSON file, and set an optional link helper.
+
+Data lives in your phone's browser (localStorage), so use Export to back it up or move phones.
+
+## Recipe links
+
+Recipe sites publish their ingredients in a standard format (schema.org JSON-LD), which the app
+reads. Browsers don't let a web page read other websites directly, so the app tries the site
+itself, then your own relay if you set one, then a few free public relays (corsproxy.io,
+allorigins.win, codetabs.com). Those public relays see which recipe pages you open.
+
+If they're ever unreliable, run your own relay for free:
+1. Create a Cloudflare account → **Workers & Pages → Create → Worker**.
+2. Replace the code with [`relay/worker.js`](relay/worker.js) and deploy.
+3. In the app: **Book → Settings & backup → Recipe link helper**, enter
+   `https://<your-worker>.workers.dev/?url=`
 
 ## Host on GitHub Pages
 
-1. Push this repo to GitHub.
-2. Go to **Settings → Pages**.
-3. Under **Build and deployment**, choose **Deploy from a branch**, branch `main`, folder `/ (root)`, and save.
-4. After a minute the site is live at `https://<your-username>.github.io/grocery-list/`.
-5. On your phone, open that URL and use **Share → Add to Home Screen** (iOS) or **⋮ → Add to Home screen** (Android).
+**Settings → Pages → Deploy from a branch → `main` / `(root)` → Save.**
+No build step — just static files.
 
 ## Run locally
 
 ```sh
-python3 -m http.server 8000
-# open http://localhost:8000
+python3 -m http.server 8000   # then open http://localhost:8000
 ```

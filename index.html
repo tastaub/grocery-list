@@ -18,67 +18,97 @@
 </head>
 <body>
   <header class="top">
+    <p id="kicker" class="kicker"></p>
     <h1 id="title">Grocery List</h1>
     <span id="badge" class="badge" hidden></span>
   </header>
 
   <main>
-    <!-- LIST VIEW -->
-    <section id="view-list" class="view active">
+    <!-- ================= WEEK ================= -->
+    <section id="view-week" class="view active">
+      <div class="panel">
+        <h2 class="panel-title">This week's recipes</h2>
+        <form id="link-form" class="quick-add" autocomplete="off">
+          <input id="link-input" type="text" inputmode="url" autocapitalize="off" autocorrect="off"
+                 placeholder="Paste recipe link(s)…" enterkeyhint="go">
+          <button type="submit" id="link-go" aria-label="Add recipe from link">→</button>
+        </form>
+        <div class="split">
+          <button id="pick-from-book" class="btn">From recipe book</button>
+          <button id="type-recipe" class="btn ghost">Type one in</button>
+        </div>
+        <ul id="week-recipes" class="week-recipes"></ul>
+      </div>
+
+      <h2 class="panel-title list-title">Shopping list</h2>
       <form id="quick-add" class="quick-add" autocomplete="off">
         <input id="quick-input" type="text" placeholder="Add an item… 2 lb apples" enterkeyhint="done">
         <button type="submit" aria-label="Add item">+</button>
       </form>
-
       <button id="bulk-open" type="button" class="bulk-link">Paste a whole list</button>
 
       <p id="list-summary" class="summary"></p>
       <ul id="items" class="items"></ul>
-      <div id="list-empty" class="empty"><strong>Nothing to buy.</strong>Add a recipe or type an item above.</div>
+      <div id="list-empty" class="empty"><strong>Nothing to buy.</strong>Paste a recipe link above, or add items yourself.</div>
 
       <div id="list-actions" class="row-actions">
         <button id="clear-checked" class="btn ghost">Clear checked</button>
-        <button id="clear-all" class="btn ghost danger">Clear all</button>
+        <button id="clear-all" class="btn ghost danger">Clear list</button>
       </div>
     </section>
 
-    <!-- RECIPES VIEW -->
-    <section id="view-recipes" class="view">
+    <!-- ================= RECIPE BOOK ================= -->
+    <section id="view-book" class="view">
       <button id="new-recipe" class="btn primary block">New recipe +</button>
+      <input id="book-search" class="search" type="search" placeholder="Search recipes or ingredients…">
       <ul id="recipes" class="recipes"></ul>
-      <div id="recipes-empty" class="empty"><strong>No recipes yet.</strong>Save one and its ingredients go straight to your list.</div>
+      <div id="recipes-empty" class="empty"><strong>No recipes yet.</strong>Every recipe you add to a week is saved here.</div>
 
       <details class="backup">
-        <summary>Backup &amp; restore</summary>
-        <p>Data is saved on this device only. Export to move it to another phone.</p>
+        <summary>Settings &amp; backup</summary>
+        <p>Everything is saved on this device. Export to back it up or move it to another phone.</p>
         <div class="row-actions">
           <button id="export" class="btn ghost">Export</button>
           <label class="btn ghost">Import<input id="import" type="file" accept="application/json" hidden></label>
         </div>
+        <label class="field">Recipe link helper <small>(optional — your own relay URL, see README)</small>
+          <input id="relay" type="text" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="https://my-relay.workers.dev/?url=">
+        </label>
       </details>
+    </section>
+
+    <!-- ================= WEEKS ================= -->
+    <section id="view-weeks" class="view">
+      <button id="new-week" class="btn primary block">Start new week +</button>
+      <ul id="weeks" class="weeks"></ul>
     </section>
   </main>
 
   <nav class="tabs">
-    <button class="tab active" data-view="list"><span>List</span><b id="tab-count"></b></button>
-    <button class="tab" data-view="recipes"><span>Recipes</span></button>
+    <button class="tab active" data-view="week"><span>List</span><b id="tab-count"></b></button>
+    <button class="tab" data-view="book"><span>Book</span></button>
+    <button class="tab" data-view="weeks"><span>Weeks</span></button>
   </nav>
 
   <!-- RECIPE EDITOR -->
   <dialog id="recipe-dialog">
     <form id="recipe-form" method="dialog">
       <h2 id="recipe-dialog-title">New recipe</h2>
-      <label>Name
+      <p id="recipe-msg" class="sheet-msg" hidden></p>
+      <label class="field">Recipe link
+        <span class="inline-field">
+          <input id="r-url" type="text" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="https://…">
+          <button type="button" id="r-fetch" class="btn small">Fetch</button>
+        </span>
+      </label>
+      <label class="field">Name
         <input id="r-name" type="text" required placeholder="Chicken tacos">
       </label>
-      <label>Recipe link
-        <input id="r-url" type="text" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="https://…">
-      </label>
-      <label>Ingredients <small>(one per line — paste straight from the recipe)</small>
+      <label class="field">Ingredients <small>(one per line)</small>
         <textarea id="r-ingredients" rows="9" placeholder="1 lb chicken thighs&#10;8 small tortillas&#10;1 cup salsa&#10;2 limes"></textarea>
       </label>
       <label class="check-inline">
-        <input id="r-add" type="checkbox" checked> Add ingredients to grocery list
+        <input id="r-add" type="checkbox" checked> <span>Add to this week's list</span>
       </label>
       <div class="row-actions">
         <button type="button" id="r-cancel" class="btn ghost">Cancel</button>
@@ -87,11 +117,42 @@
     </form>
   </dialog>
 
+  <!-- PICK FROM RECIPE BOOK -->
+  <dialog id="pick-dialog">
+    <form method="dialog">
+      <h2>Recipe book</h2>
+      <input id="pick-search" class="search" type="search" placeholder="Search…">
+      <ul id="pick-list" class="pick-list"></ul>
+      <p id="pick-empty" class="sheet-msg" hidden>Your recipe book is empty. Recipes you add from links are saved here.</p>
+      <div class="row-actions">
+        <button type="submit" class="btn primary">Done</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- NEW WEEK -->
+  <dialog id="week-dialog">
+    <form id="week-form" method="dialog">
+      <h2>New week</h2>
+      <label class="field">Shopping Sunday
+        <input id="w-date" type="date" required>
+      </label>
+      <label class="check-inline" id="w-carry-row">
+        <input id="w-carry" type="checkbox"> <span>Bring over <b id="w-carry-n">0</b> items I didn't get</span>
+      </label>
+      <p class="sheet-msg">The new week starts with no recipes and an empty list. The current week stays saved under Weeks.</p>
+      <div class="row-actions">
+        <button type="button" id="w-cancel" class="btn ghost">Cancel</button>
+        <button type="submit" class="btn primary">Start week</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- BULK ADD -->
   <dialog id="bulk-dialog">
     <form id="bulk-form" method="dialog">
       <h2>Bulk add</h2>
-      <label>Your list <small>(one per line, or separated by commas)</small>
+      <label class="field">Your list <small>(one per line, or separated by commas)</small>
         <textarea id="bulk-text" rows="12" placeholder="milk&#10;2 dozen eggs&#10;sourdough bread&#10;3 avocados&#10;coffee"></textarea>
       </label>
       <div class="row-actions">
