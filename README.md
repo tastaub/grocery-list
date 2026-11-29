@@ -42,7 +42,11 @@ reads. Browsers don't let a web page read other websites directly, so the app tr
 itself, then your own relay if you set one, then a few free public relays (corsproxy.io,
 allorigins.win, codetabs.com). Those public relays see which recipe pages you open.
 
-If they're ever unreliable, run your own relay for free:
+Some sites (NYT Cooking, for one) block these fetches. When that happens the recipe form opens
+with the name filled in from the link and an **Open the recipe** button: on the recipe page,
+select all and copy, then paste into Ingredients — the app keeps just the ingredients section.
+
+If the public relays are ever unreliable, run your own relay for free:
 1. Create a Cloudflare account → **Workers & Pages → Create → Worker**.
 2. Replace the code with [`relay/worker.js`](relay/worker.js) and deploy.
 3. In the app: **Book → Settings & backup → Recipe link helper**, enter

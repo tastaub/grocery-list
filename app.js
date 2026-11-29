@@ -148,7 +148,7 @@
   // Strip cooking instructions a shopper doesn't need:
   // "limes, cut into wedges" → "limes", "chopped fresh cilantro" → "fresh cilantro".
   // Keeps real descriptions like "boneless, skinless chicken thighs" or "sausage, hot or sweet".
-  const PREP = '(?:diced|minced|chopped|sliced|grated|shredded|juiced|zested|cut|halved|quartered|peeled|seeded|cored|trimmed|drained|rinsed|divided|melted|softened|beaten|crumbled|cubed|torn|thawed|patted|pitted|smashed|crushed|finely|thinly|roughly|coarsely|plus|at|to|for|optional|or more|about|room|cooked|warmed|separated|packed|lightly|well)';
+  const PREP = '(?:diced|minced|chopped|sliced|grated|shredded|juiced|zested|cut|halved|quartered|peeled|seeded|cored|trimmed|drained|rinsed|divided|melted|softened|beaten|crumbled|cubed|torn|thawed|patted|pitted|smashed|crushed|finely|thinly|roughly|coarsely|plus|at|to|for|optional|or more|about|room|cooked|warmed|separated|packed|lightly|well|stems?|leaves|tough|ends|skin|bones|thawed|chilled)';
   function shopName(name) {
     let n = name
       .replace(new RegExp(`,\\s*${PREP}\\b.*$`, 'i'), '')
@@ -364,6 +364,39 @@
     try { const x = new URL(u); return x.hostname.replace(/^www\./, '') + (x.pathname.length > 1 ? x.pathname.replace(/\/$/, '') : ''); }
     catch (_) { return u; }
   }
+  // "…/recipes/794511004-curried-lentils-with-sweet-potatoes" → "Curried Lentils With Sweet Potatoes"
+  function nameFromUrl(u) {
+    try {
+      const seg = new URL(u).pathname.split('/').filter(Boolean).pop() || '';
+      const words = decodeURIComponent(seg).replace(/\.\w+$/, '').replace(/^\d+[-_]?/, '').split(/[-_]+/).filter(Boolean);
+      if (words.length < 2) return '';
+      return words.map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+    } catch (_) { return ''; }
+  }
+
+  // Pull the ingredient lines out of a whole copied recipe page:
+  // everything between an "Ingredients" heading and "Preparation"/"Directions"/etc.
+  // Returns null when the text doesn't look like a recipe page.
+  const QTY_ONLY = /^[\d½⅓⅔¼¾⅛⅜⅝⅞\s\/.,–-]+$/;
+  function extractIngredients(text) {
+    const lines = text.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const start = lines.findIndex((l) => /^ingredients\b[\s:]*$/i.test(l) || /^ingredients\s*\(/i.test(l));
+    if (start < 0) return null;
+    let end = lines.findIndex((l, i) => i > start && /^(preparation|directions|instructions|method|steps|how to make( it)?|step 1|nutritional information|notes?)\b[\s:]*$/i.test(l));
+    if (end < 0) end = lines.length;
+    const out = [];
+    const section = lines.slice(start + 1, end);
+    for (let i = 0; i < section.length; i++) {
+      let l = section[i];
+      if (/^(yield|serves|servings|makes|total time|prep time|cook time|active time)\b/i.test(l)) continue;
+      if (/^(about )?[\d½¼¾–\s-]+(servings?|people|portions|cups? total)\b/i.test(l)) continue; // "4 servings" under "Yield:"
+      if (/:$/.test(l) || (/^for (the |serving|garnish)/i.test(l) && !/\d/.test(l))) continue; // sub-headings
+      if (QTY_ONLY.test(l) && i + 1 < section.length) { l = `${l} ${section[++i]}`; } // "1" + "tablespoon oil"
+      out.push(cleanLine(l));
+    }
+    return out.filter(Boolean).length ? out.filter(Boolean) : null;
+  }
+
   function extractUrls(text) {
     const found = text.match(/https?:\/\/[^\s<>"']+/gi);
     if (found) return [...new Set(found.map((u) => u.replace(/[),.;]+$/, '')))];
@@ -563,10 +596,16 @@
   });
 
   // A page we couldn't read opens the editor with the link filled in.
+  function failMsg(url) {
+    return `<b>${esc(prettyUrl(url).split('/')[0])} didn't let us read it automatically.</b> ` +
+      `<a href="${safeHref(url)}" target="_blank" rel="noopener">Open the recipe ↗</a>, select all and copy, ` +
+      `then paste into Ingredients. The ingredients get picked out for you.`;
+  }
+
   function openNextFailed() {
     const url = failedQueue.shift();
     if (!url) return;
-    openEditor(null, { url, msg: `Couldn't read the ingredients from ${prettyUrl(url).split('/')[0]}. Paste them below (or tap Fetch to retry).`, addToWeek: true });
+    openEditor(null, { url, name: nameFromUrl(url), msg: failMsg(url), addToWeek: true });
   }
 
   $('#week-recipes').addEventListener('click', (e) => {
@@ -719,15 +758,15 @@
   const dialog = $('#recipe-dialog');
   let editingId = null;
 
-  function openEditor(recipe, { url = '', msg = '', addToWeek = false } = {}) {
+  function openEditor(recipe, { url = '', name = '', msg = '', addToWeek = false } = {}) {
     editingId = recipe ? recipe.id : null;
     $('#recipe-dialog-title').textContent = recipe ? 'Edit recipe' : 'New recipe';
-    $('#r-name').value = recipe ? recipe.name : '';
+    $('#r-name').value = recipe ? recipe.name : name;
     $('#r-url').value = recipe ? recipe.url || '' : url;
     $('#r-ingredients').value = recipe ? recipe.ingredients.join('\n') : '';
     $('#r-add').checked = recipe ? week().recipeIds.includes(recipe.id) : addToWeek;
     $('#recipe-msg').hidden = !msg;
-    $('#recipe-msg').textContent = msg;
+    $('#recipe-msg').innerHTML = msg; // msg is built from escaped parts
     dialog.dataset.image = recipe ? recipe.image || '' : '';
     dialog.showModal();
   }
@@ -744,11 +783,26 @@
     btn.disabled = false; btn.textContent = 'Fetch';
     const msg = $('#recipe-msg');
     msg.hidden = false;
-    if (!got) { msg.textContent = "Couldn't read that page. Paste the ingredients below."; return; }
+    if (!got) {
+      msg.innerHTML = failMsg(url);
+      if (!$('#r-name').value.trim()) $('#r-name').value = nameFromUrl(url);
+      return;
+    }
     if (!$('#r-name').value.trim()) $('#r-name').value = got.name;
     $('#r-ingredients').value = got.ingredients.join('\n');
     dialog.dataset.image = got.image;
     msg.textContent = `Found ${got.ingredients.length} ingredients.`;
+  });
+
+  $('#r-ingredients').addEventListener('paste', (e) => {
+    const text = (e.clipboardData || window.clipboardData).getData('text');
+    const found = extractIngredients(text);
+    if (!found) return; // ordinary paste
+    e.preventDefault();
+    $('#r-ingredients').value = found.join('\n');
+    const msg = $('#recipe-msg');
+    msg.hidden = false;
+    msg.textContent = `Picked out ${found.length} ingredients from the page. Check them, then Save.`;
   });
 
   $('#recipe-form').addEventListener('submit', (e) => {
@@ -933,5 +987,5 @@
   render();
 
   // exposed for testing in the console
-  window.__grocery = { parseIngredient, keyFor, categorize, splitBulk, parseRecipeHtml, extractUrls };
+  window.__grocery = { parseIngredient, keyFor, categorize, splitBulk, parseRecipeHtml, extractUrls, extractIngredients, nameFromUrl };
 })();
